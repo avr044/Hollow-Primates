@@ -658,7 +658,7 @@ function respawn(){
   rig.position.set(0,0,0); rig.rotation.y = 0;
   const h = headPos();
   rig.position.set(-h.x, renderer.xr.isPresenting ? 0 : 1, 14 - h.z);
-  vel.set(0,0,0); kick.set(0,0,0); history.length = 0; hands.forEach(x => x.anchor = x.last = null); grace = 3;
+  vel.set(0,0,0); kick.set(0,0,0); history.length = 0; hands.forEach(x => x.anchor = x.prev = null); grace = 3;
 }
 
 let wallNormal = null, jumpCool = 0;
@@ -683,15 +683,23 @@ function moveVR(dt){
   // so you shove off the floor and walls, swing, and carry that speed into the air. Gravity always pulls on you.
   const push = V(); let count = 0;
   for (const h of hands){
-    if (!h.side){ continue; }
-    const want = localToWorld(h.grip.position), p = want.clone();
-    const n = pushOut(p, .085);
-    const d = p.clone().sub(want);
-    if (n && d.lengthSq() > 1e-8){
-      if (!h.anchor){ beep(90,.07,'square',.05); h.pad?.hapticActuators?.[0]?.pulse(.4,30); }
-      h.anchor = p; h.normal.copy(n); count++;
-      for (const k of ['x','y','z']) if (Math.abs(d[k]) > Math.abs(push[k])) push[k] = d[k];   // strongest push on each axis, so two hands do not double it
-    } else h.anchor = null;
+    if (!h.side){ h.prev = null; h.anchor = null; continue; }
+    const want = localToWorld(h.grip.position);
+    // how far the hand moved this frame, in world space
+    const hd = h.prev ? h.grip.position.clone().sub(h.prev).applyAxisAngle(UP, rig.rotation.y).clampLength(0, .6) : V();
+    h.prev = h.grip.position.clone();
+    // is the hand touching a surface (inside it, or within ~2.5 cm)?
+    let n = pushOut(want.clone(), .085);
+    if (!n){ n = pushOut(want.clone(), .11); }
+    // moving the hand away from the surface lets go
+    if (!n || hd.dot(n) > .004){ h.anchor = null; continue; }
+    if (!h.anchor){ beep(90,.07,'square',.05); h.pad?.hapticActuators?.[0]?.pulse(.4,30); }
+    // the hand stays put on the surface, so the body moves the opposite way: push down to go up, drag back along the ground to run forward
+    const w2 = want.clone().sub(hd), p = w2.clone();
+    pushOut(p, .085);
+    const move = hd.clone().negate().add(p.clone().sub(w2));
+    h.anchor = want.clone().add(move); h.normal.copy(n); count++;
+    for (const k of ['x','y','z']) if (Math.abs(move[k]) > Math.abs(push[k])) push[k] = move[k];   // strongest on each axis, so two hands do not double it
   }
   if (!mods.fly) vel.y -= (mods.lowGravity ? 3 : 9.8)*dt;
   if (count){
