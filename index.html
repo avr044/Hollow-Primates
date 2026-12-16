@@ -49,7 +49,6 @@
   <button id="play" disabled>LOADING…</button>
   <p id="why" style="color:#ffd08a"></p>
   <button id="flat">Play on screen instead</button>
-  <button id="vr" disabled hidden>Checking for VR…</button>
   <details>
     <summary>Room, mic and staff code</summary>
     <div><input id="code" maxlength="12" placeholder="ROOM CODE" style="font:600 17px system-ui;padding:10px;width:150px;text-transform:uppercase"> <button id="join">Join room</button> <button id="mic">Turn mic on</button></div>
@@ -269,13 +268,14 @@ buildArea( 1, {name:'EMBER MINES',     num:4, floor:'emberFloor', wall:'emberWal
 
 // ---------- staff vent (owner only) ----------
 // Walls and roof are thick so fast movement cannot slip through.
-box(15,1.25,12.7, 10,2.5,.6,'crate');      // front wall, wood lined (the lobby wall and outer wall close the rest)
-box(15,2.8,11.2, 10,.6,3.6,'crate');       // roof
+box(15,1.25,17.7, 10,2.5,.6,'crate');      // front wall, wood lined (the lobby wall and outer wall close the rest)
+box(10,1.25,15.2, .6,2.5,5.6,'crate');     // west wall south of the grate (z 12.4..18), so the room only opens through the grate
+box(15,2.8,13.7, 10,.6,8.6,'crate');       // roof (z 9.4..18)
 const grate = new THREE.Group(); grate.position.set(10,1.25,10.9); grate.rotation.y = Math.PI/2; scene.add(grate);
 for (let i=0;i<11;i++){ const bar = new THREE.Mesh(new THREE.BoxGeometry(3,.07,.08), new THREE.MeshBasicMaterial({color:0x8a949c})); bar.position.y = -1.1 + i*.22; grate.add(bar); }
 const grateSolid = {min:V(9.7,0,9.4), max:V(10.3,2.5,12.4)};
 solids.push(grateSolid);
-const inVent = q => q.x > 10 && q.x < 20 && q.y < 2.45 && q.z > 9.4 && q.z < 12.4;
+const inVent = q => q.x > 10 && q.x < 20 && q.y < 2.45 && q.z > 9.4 && q.z < 17.4;
 
 // ---------- save ----------
 let save = {gold:0, owned:['fur'], skin:'fur'};
@@ -716,7 +716,7 @@ function updateAvatar(id, d){
   let a = net.others.get(id);
   if (!a){ if (net.others.size >= 7) return; a = makeAvatar(); net.others.set(id, a); }
   a.pos.fromArray(arr(d.p,3)); a.yaw = num(d.y); a.hand[0].fromArray(arr(d.l,3)); a.hand[1].fromArray(arr(d.r,3));
-  a.wear = {skin:String(d.s), tag:validTag(d.g), hat:validHat(d.h), name:cleanName(d.n), code:cleanCode(d.k)};
+  a.wear = {skin:String(d.s), tag:validTag(d.g), hat:validHat(d.h), name:cleanName(d.n), code:cleanCode(d.k), stick:d.st === 1 || d.st === 2 ? d.st : 0};
     maybeCall(id, d.v);
 }
 function removeAvatar(id){ hangUp(id); const a = net.others.get(id); if (a){ scene.remove(a.g); if (a.refl) scene.remove(a.refl.g); net.others.delete(id); } }
@@ -795,7 +795,7 @@ function sendState(now, head, quat){
   net.sent = now;
   const f = V(0,0,-1).applyQuaternion(quat).applyAxisAngle(UP, rig.rotation.y);
   const r = a => a.toArray().map(n => Math.round(n*100)/100);
-  if (playing) broadcast({t:'me', id:net.host ? net.peer.id : undefined, p:r(head), y:Math.atan2(-f.x,-f.z), l:r(hands[0].mesh.position), r:r(hands[1].mesh.position), s:save.skin, v:voice.stream ? 1 : 0, g:validTag(save.tag), h:save.hat, n:save.name, k:save.code});
+  if (playing) broadcast({t:'me', id:net.host ? net.peer.id : undefined, p:r(head), y:Math.atan2(-f.x,-f.z), l:r(hands[0].mesh.position), r:r(hands[1].mesh.position), s:save.skin, v:voice.stream ? 1 : 0, g:validTag(save.tag), h:save.hat, n:save.name, k:save.code, st:stickSlotOf()});
   if (net.host) broadcast({t:'mon', m:monsters.map(m => [m.g.position.x, m.g.position.z, m.g.rotation.y, m.chasing?1:0])});
 }
 
@@ -1160,6 +1160,44 @@ function animateRGB(now){
   rgbOrb.material.color.setHSL(hue,1,.55); 
 }
 
+// ---------- stick (right hand cosmetic, picked up inside the staff vent) ----------
+// Deliberately rough: 5-sided, flat shaded, a bit crooked, two stubs and a blocky tip. It lies along -z from the hand.
+const STICK_X = 18.6, STICK_Z = 14;
+const stickMat = new THREE.MeshLambertMaterial({color:0x6e4b2a, flatShading:true}), stickDark = new THREE.MeshLambertMaterial({color:0x4f361d, flatShading:true});
+const stickGeoA = new THREE.CylinderGeometry(.016,.024,.5,5,1), stickGeoB = new THREE.CylinderGeometry(.008,.016,.5,5,1);
+const stickGeoStub = new THREE.CylinderGeometry(.006,.012,.12,4,1), stickGeoKnob = new THREE.BoxGeometry(.05,.045,.05);
+function makeStick(){
+  const g = new THREE.Group();
+  const a = new THREE.Mesh(stickGeoA, stickMat); a.rotation.x = -Math.PI/2; a.position.z = -.1; g.add(a);          // z +.15 .. -.35
+  const tip = new THREE.Group(); tip.position.z = -.35; tip.rotation.y = .07; g.add(tip);                           // slightly bent upper half
+  const b = new THREE.Mesh(stickGeoB, stickMat); b.rotation.x = -Math.PI/2; b.position.z = -.25; tip.add(b);
+  const n1 = new THREE.Mesh(stickGeoStub, stickDark); n1.position.set(.03,.03,-.28); n1.rotation.z = -.9; g.add(n1);
+  const n2 = new THREE.Mesh(stickGeoStub, stickDark); n2.position.set(-.025,.018,-.55); n2.rotation.z = .8; tip.add(n2);
+  const k = new THREE.Mesh(stickGeoKnob, stickDark); k.position.z = -.5; k.rotation.y = .6; tip.add(k);
+  return g;
+}
+const rightSlot = () => { const i = hands.findIndex(h => h.side === 'right'); return i < 0 ? 1 : i; };   // which controller index is the right hand (flat mode: 1)
+const stickSlotOf = () => save.stick ? 1 + rightSlot() : 0;                                                  // 0 = none, 1/2 = hand index + 1 (sent to other players)
+const localStick = makeStick(); localStick.rotation.x = .35;
+function updateLocalStick(){
+  const host = save.stick ? hands[rightSlot()].mesh : null;
+  if (localStick.parent !== host){ if (localStick.parent) localStick.parent.remove(localStick); if (host) host.add(localStick); }
+}
+const stickOrb = new THREE.Mesh(gemGeo(), new THREE.MeshBasicMaterial({color:0xe0a050})); stickOrb.position.set(STICK_X,.9,STICK_Z); stickOrb.scale.set(1,1.5,1); scene.add(stickOrb); floaty(stickOrb, true);
+const stickSpin = new THREE.Group(); stickSpin.position.set(STICK_X,1.4,STICK_Z); scene.add(stickSpin);
+const stickShow = makeStick(); stickShow.position.z = .35; stickSpin.add(stickShow);
+const stickSign = sign('STICK\nRIGHT HAND', 1.1, .45, 'wood'); stickSign.position.set(STICK_X,2,STICK_Z); stickSign.rotation.y = -Math.PI/2; scene.add(stickSign);
+let stickTouching = false;
+function useStick(points){
+  const touching = points.some(q => inVent(q) && hitOrb(q, stickOrb.position));
+  if (touching && !stickTouching){
+    save.stick = !save.stick; persist();
+    say(save.stick ? 'Stick on (right hand)' : 'Stick off'); beep(520,.25,'triangle',.12,780);
+  }
+  stickTouching = touching;
+}
+function animateStick(now){ stickSpin.rotation.y = now*1.2; }
+
 // ---------- mirror ----------
 // A see-through frame with a dark booth behind it. A copy of you stands in the booth, flipped.
 const MIRROR_X = -9;
@@ -1207,7 +1245,7 @@ function updateMirror(head, fwd, now){
   flip(me.head.position, head); me.head.rotation.y = yawFlipped;
   me.body.position.copy(me.head.position); me.body.position.y -= .4; me.body.rotation.y = yawFlipped;
   hands.forEach((h,i) => flip(me.hs[i].position, h.mesh.position));
-  dress(me, {skin:save.skin, tag:save.tag, hat:save.hat, name:save.name, code:save.code}, now, head);
+  dress(me, {skin:save.skin, tag:save.tag, hat:save.hat, name:save.name, code:save.code, stick:stickSlotOf()}, now, head);
   me.g.traverse(o => { const m = o.material; if (m && m.clippingPlanes !== mirrorClip){ m.clippingPlanes = mirrorClip; m.needsUpdate = true; } });
 }
 
@@ -1254,18 +1292,21 @@ function codeColor(code){
 }
 // Colors, hat, mustache, name and tag for another player or for your mirror image.
 function dress(a, look, now, viewer){
-  const tag = validTag(look.tag), key = tag + '|' + look.hat + '|' + look.name;
+  const tag = validTag(look.tag), slot = look.stick === 1 || look.stick === 2 ? look.stick : 0, key = tag + '|' + look.hat + '|' + look.name + '|' + slot;
   if (a.look !== key){
     a.look = key;
     if (a.extra) a.head.remove(a.extra);
     if (a.tagMesh) a.g.remove(a.tagMesh);
     if (a.nameMesh) a.g.remove(a.nameMesh);
+    if (a.stickMesh && a.stickMesh.parent) a.stickMesh.parent.remove(a.stickMesh);
+    a.stickMesh = slot ? makeStick() : null; if (a.stickMesh) a.hs[slot-1].add(a.stickMesh);
     a.extra = new THREE.Group(); a.head.add(a.extra);
     if (look.hat) a.extra.add(makeHat(look.hat));
     if (tag === BETA) a.extra.add(makeMustache());
     a.tagMesh = tag >= 0 ? makeTag(tag) : null; if (a.tagMesh){ a.tagMesh.scale.setScalar(HEAD_TAG_SCALE[TAGS[tag][0]] || 1); a.g.add(a.tagMesh); }
     a.nameMesh = look.name ? textPlate(look.name, .55, .12) : null; if (a.nameMesh) a.g.add(a.nameMesh);
   }
+  if (a.stickMesh) a.stickMesh.rotation.set(.35, a.head.rotation.y, 0, 'YXZ');   // points where the avatar faces, tipped up a little
   if (look.skin === 'rgb'){ const hue = (now*.35) % 1; a.fur.color.setHSL(hue,1,.5); a.glove.color.setHSL(hue,1,.55); }
   else {
     a.fur.color.setHex(codeColor(look.code));
@@ -1385,7 +1426,7 @@ function snowman(x,z){
 const presents = [];
 if (CHRISTMAS){
   [[-17,18+EXT],[-17,11],[-13,18+EXT],[18.5,18.5+EXT],[-16,6],[17,-3],[-16,-9],[-20,-35],[18,-33],[-3,-47],[12,-66],[-18,-56]].forEach(([x,z]) => pine(x,z));
-  [[-19,13],[18.5,14],[16,4],[-10,-34],[9,-50]].forEach(([x,z]) => snowman(x,z));
+  [[-19,13],[18.5,20.5],[16,4],[-10,-34],[9,-50]].forEach(([x,z]) => snowman(x,z));
   [[-16,17+EXT],[19,16+EXT],[-15,5],[16,-4],[-17,-17],[17,-17],[-19,-33],[17,-32],[-2,-46],[12,-64]].forEach(([x,z],i) => {
     const g = new THREE.Group(); g.position.set(x,.2,z); scene.add(g);
     glowing(new THREE.BoxGeometry(.34,.34,.34), bulbs[i%3], 0,0,0, g);
@@ -1638,9 +1679,9 @@ mapAnim.push(now => {
   light(-6,3.4,16.5+EXT, 0xffcf94, .6, 10); light(9,3.4,16.5+EXT, 0xffcf94, .6, 10); light(0,3.5,19, 0xffd9a0, .7, 14);   // warm lamps over the stops
 
   const west = sign('CAMPFIRE\nHANG OUT', 2.2, .7, 'wood'); west.position.set(-19.9,3.2,14.5); west.rotation.y = Math.PI/2; scene.add(west);
-  const east = sign('THE HOLLOW\nGATE IS NORTH', 2.6, .7, 'wood'); east.position.set(19.9,3.2,14.5); east.rotation.y = -Math.PI/2; scene.add(east);
+  const east = sign('THE HOLLOW\nGATE IS NORTH', 2.6, .7, 'wood'); east.position.set(19.9,3.9,14.5); east.rotation.y = -Math.PI/2; scene.add(east);
 
-  // ----- staff lounge (inside the owner-only room: x 10..20, z 9.4..12.4) -----
+  // ----- staff lounge (inside the owner-only room: x 10..20, z 9.4..17.4) -----
   {
     const cx = 15, cz = 10.9;
     const mesh = (geo, mat, x,y,z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x,y,z); scene.add(m); return m; };
@@ -1654,24 +1695,27 @@ mapAnim.push(now => {
       g.fillStyle = '#b8a280'; g.fillRect(0,0,w,h);
       for (let i=0;i<500;i++){ g.fillStyle = rnd() < .5 ? 'rgba(90,60,30,.08)' : 'rgba(255,245,220,.07)'; g.fillRect(rnd()*w, rnd()*h, 2, 2); }
     }, len/2, 1);
-    for (const [px,pz,len,ry] of [[cx,9.42,10,0],[19.98,cz,3,-Math.PI/2],[cx,12.38,10,Math.PI]]){
+    for (const [px,pz,len,ry] of [[cx,9.42,10,0],[19.98,13.4,8,-Math.PI/2],[cx,17.38,10,Math.PI],[10.32,14.9,5,Math.PI/2]]){
       wall(px,pz,len,ry);
       surface(new THREE.PlaneGeometry(len,1.3), plasterTex(len), px, 1.85, pz, 0, ry);
     }
     // carpet and rug
-    surface(new THREE.PlaneGeometry(10,3), rugTex('#3b1f2b','#c9a24a',4,1), cx,.016,cz, -Math.PI/2);
-    surface(new THREE.PlaneGeometry(3.6,1.8), rugTex('#22304a','#9fb4d0',1,1), 14.5,.02,11.2, -Math.PI/2);
-    // couch with cushions and pillows, side table, bean bags
-    const fabric = lam(0x6b2f2f), cushion = lam(0x7d3b37);
-    block(fabric, 3,.42,.9, 14.5,.21,11.85, true);
-    block(cushion, 1.4,.14,.8, 13.8,.49,11.8); block(cushion, 1.4,.14,.8, 15.2,.49,11.8);
-    block(fabric, 3,.62,.22, 14.5,.73,12.2, true);
-    block(fabric, .22,.62,.9, 12.89,.31,11.85, true); block(fabric, .22,.62,.9, 16.11,.31,11.85, true);
-    block(lam(0xc9a24a), .38,.38,.12, 13.5,.72,12.1).rotation.z = .25;
-    block(lam(0x2f5a4a), .38,.38,.12, 15.6,.72,12.1).rotation.z = -.2;
-    block(lam(0x3a2515), .6,.5,.6, 17.2,.25,11.9, true);                       // side table
-    mesh(new THREE.CylinderGeometry(.05,.04,.1,10), lam(0xd9d2c0), 17.1,.55,11.9);   // mug
-    for (const [x,z,c] of [[11.2,11.8,0x2f4a6a],[11.95,12.0,0x6a5a2f]]){
+    surface(new THREE.PlaneGeometry(10,8), rugTex('#3b1f2b','#c9a24a',4,3), cx,.016,13.4, -Math.PI/2);
+    surface(new THREE.PlaneGeometry(3.6,2.2), rugTex('#22304a','#9fb4d0',1,1), 14.5,.02,15.95, -Math.PI/2);
+    // couch with cushions and pillows, coffee table, side table, bean bags: all against the new south wall (z 17.4)
+    const fabric = lam(0x6b2f2f), cushion = lam(0x7d3b37), DZ = 5;
+    block(fabric, 3,.42,.9, 14.5,.21,11.85+DZ, true);
+    block(cushion, 1.4,.14,.8, 13.8,.49,11.8+DZ); block(cushion, 1.4,.14,.8, 15.2,.49,11.8+DZ);
+    block(fabric, 3,.62,.22, 14.5,.73,12.2+DZ, true);
+    block(fabric, .22,.62,.9, 12.89,.31,11.85+DZ, true); block(fabric, .22,.62,.9, 16.11,.31,11.85+DZ, true);
+    block(lam(0xc9a24a), .38,.38,.12, 13.5,.72,12.1+DZ).rotation.z = .25;
+    block(lam(0x2f5a4a), .38,.38,.12, 15.6,.72,12.1+DZ).rotation.z = -.2;
+    block(lam(0x3a2515), 1.5,.34,.7, 14.5,.17,15.55, true);                    // coffee table
+    mesh(new THREE.CylinderGeometry(.05,.04,.1,10), lam(0xd9d2c0), 14.1,.39,15.5);
+    mesh(new THREE.CylinderGeometry(.05,.04,.1,10), lam(0xd9d2c0), 15,.39,15.6);
+    block(lam(0x3a2515), .6,.5,.6, 17.2,.25,11.9+DZ, true);                    // side table
+    mesh(new THREE.CylinderGeometry(.05,.04,.1,10), lam(0xd9d2c0), 17.1,.55,11.9+DZ);   // mug
+    for (const [x,z,c] of [[11.2,11.8+DZ,0x2f4a6a],[11.95,12.0+DZ,0x6a5a2f],[11.4,13.9,0x3a6a4f]]){
       const bag = mesh(new THREE.SphereGeometry(.4,16,12), lam(c), x,.26,z); bag.scale.y = .65;
     }
     // bookshelf on the east wall
@@ -1691,17 +1735,17 @@ mapAnim.push(now => {
       g.fillStyle = '#14202a'; for (let i=0;i<9;i++){ const x = 6+i*14, y = 74 + (i%3)*4; g.beginPath(); g.moveTo(x,y-26); g.lineTo(x-7,y); g.lineTo(x+7,y); g.fill(); }
     });
     for (const [x,w,h] of [[13.4,.8,.6],[15,1.1,.8],[16.6,.8,.6]]){
-      block(lam(0x23150a), w+.1,h+.1,.04, x,1.75,12.33);
-      surface(new THREE.PlaneGeometry(w,h), view, x,1.75,12.31, 0,Math.PI);
+      block(lam(0x23150a), w+.1,h+.1,.04, x,1.75,17.33);
+      surface(new THREE.PlaneGeometry(w,h), view, x,1.75,17.31, 0,Math.PI);
     }
     // lights: two shaded lamps, a warm glow, and festive string lights
-    light(cx,2.15,cz, 0xffc27a, .9, 9);
+    light(cx,2.15,cz, 0xffc27a, .9, 9); light(cx,2.15,15.2, 0xffc27a, .9, 9);
     for (const x of [12.5,17.5]){
       mesh(new THREE.CylinderGeometry(.01,.01,.4,6), lam(0x111111), x,2.3,10.9);
       mesh(new THREE.ConeGeometry(.24,.2,14,1,true), new THREE.MeshLambertMaterial({color:0x7a4a2a, side:THREE.DoubleSide}), x,2.05,10.9);
       mesh(new THREE.SphereGeometry(.07,10,8), new THREE.MeshBasicMaterial({color:0xffd9a0}), x,2,10.9);
     }
-    for (const z of [10.1,11.8]){
+    for (const z of [10.1,11.8,13.5,15.2,16.9]){
       const pts = [];
       for (let i=0;i<=18;i++){
         const x = 10.5 + i*.5, y = 2.45 - Math.sin((i%6)/6*Math.PI)*.12;
@@ -1710,6 +1754,49 @@ mapAnim.push(now => {
       scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({color:0x1a1a1a})));
     }
     const lounge = sign('STAFF LOUNGE\nKICK BACK AND RELAX', 2.6, .6, 'wood'); lounge.position.set(cx,2.12,9.43); scene.add(lounge);
+    block(lam(0x3a2515), .6,.6,.6, STICK_X,.3,STICK_Z, true);                  // stand for the stick pickup
+
+    // ----- outside of the staff room: wooden cabin look on the faces that front the lobby (south z 18, west x 9.7) -----
+    const board = (len, hgt) => paint(128,128,(g,w,h) => {
+      g.fillStyle = '#1b0f06'; g.fillRect(0,0,w,h);
+      for (let i=0;i<4;i++){
+        g.fillStyle = 'hsl(' + (22+rnd()*8) + ',' + (32+rnd()*12) + '%,' + (24+rnd()*10) + '%)'; g.fillRect(i*w/4+1.5,0,w/4-3,h);
+        g.strokeStyle = 'rgba(10,5,2,.3)'; g.lineWidth = 1;
+        for (let k=0;k<4;k++){ const gx = i*w/4 + 5 + rnd()*(w/4-10); g.beginPath(); g.moveTo(gx,0); g.lineTo(gx+rnd()*3-1.5,h); g.stroke(); }
+      }
+      g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(0,0,3,h);
+    }, len/.6, hgt/1.2);
+    const shingle = paint(128,128,(g,w,h) => {
+      g.fillStyle = '#1a0f08'; g.fillRect(0,0,w,h);
+      for (let r=0;r<8;r++) for (let c=-1;c<5;c++){
+        g.fillStyle = 'hsl(' + (18+rnd()*10) + ',' + (22+rnd()*12) + '%,' + (20+rnd()*10) + '%)';
+        g.fillRect(c*32 + (r%2 ? 16 : 0) + 1, r*16 + 1, 30, 14);
+      }
+    }, 9, 8);
+    surface(new THREE.PlaneGeometry(10,2.5), board(10,2.5), 15,1.25,18.02, 0,0);                      // south face
+    surface(new THREE.PlaneGeometry(5.6,2.5), board(5.6,2.5), 9.68,1.25,15.2, 0,-Math.PI/2);          // west face (below the grate side)
+    surface(new THREE.PlaneGeometry(10,8.6), shingle, 15,3.12,13.7, -Math.PI/2);                      // shingled roof
+    if (CHRISTMAS) block(lam(0xf2f6ff), 9.6,.08,8.2, 15,3.16,13.7);                                  // snow on the roof
+    const trim = lam(0x2a1a0e), post = lam(0x3a2515);
+    block(trim, 10.4,.14,.3, 15,2.55,18.12); block(trim, .3,.14,5.9, 9.62,2.55,15.15);                // eaves
+    block(trim, 10.1,.08,.08, 15,1.18,18.06); block(trim, .08,.08,5.7, 9.66,1.18,15.2);               // rails
+    for (const [x,z] of [[9.72,18.1],[19.85,18.1],[9.62,15.2],[9.62,12.5]]) block(post, .3,2.5,.3, x,1.25,z);   // corner and mid posts
+    const win = (x,z,ry) => {
+      const g = new THREE.Group(); g.position.set(x,1.5,z); g.rotation.y = ry; scene.add(g);
+      const part = (mat,w,h,d,px,py,pz) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), mat); m.position.set(px,py,pz); g.add(m); };
+      const frame = lam(0x23150a), glow = new THREE.MeshBasicMaterial({color:0xffc27a});
+      part(glow, .84,.64,.02, 0,0,.02);
+      part(frame, 1,.08,.08, 0,.36,.04); part(frame, 1,.08,.08, 0,-.36,.04); part(frame, .08,.8,.08, -.46,0,.04); part(frame, .08,.8,.08, .46,0,.04);
+      part(frame, .04,.64,.05, 0,0,.045); part(frame, .84,.04,.05, 0,0,.045);                          // cross bars
+      part(frame, 1.2,.06,.16, 0,-.42,.09);                                                            // sill
+    };
+    win(12.5,18.06,0); win(17.5,18.06,0); win(9.66,15.2,-Math.PI/2);
+    for (const x of [11.2,18.8]){                                                                      // lanterns on the south face
+      block(lam(0x1a1a1a), .04,.04,.16, x,2.15,18.1);
+      block(lam(0x1a1a1a), .16,.24,.16, x,2,18.17);
+      mesh(new THREE.BoxGeometry(.1,.16,.1), new THREE.MeshBasicMaterial({color:0xffd9a0}), x,2,18.17);
+    }
+    const cabin = sign('STAFF LOUNGE', 2,.45, 'wood'); cabin.position.set(15,1.95,18.08); scene.add(cabin);
   }
 }
 
@@ -1745,7 +1832,7 @@ $('flat').onclick = () => {
   respawn();
 };
 (async () => {
-  const b = $('vr'), why = $('why');
+  const why = $('why');
   let ok = false, reason = '';
   if (!window.isSecureContext) {
     reason = 'VR needs HTTPS. Open this game from your GitHub Pages link in Quest Browser.';
@@ -1763,20 +1850,17 @@ $('flat').onclick = () => {
   const play = $('play');
   play.textContent = 'PLAY';
   play.disabled = false;
-  play.onclick = () => ok ? b.click() : $('flat').onclick();
+  play.onclick = () => ok ? enterVR() : $('flat').onclick();
   $('flat').hidden = !ok;
   if (!ok) {
-    b.hidden = true;
     why.textContent = reason + ' PLAY will start on screen.';
     return;
   }
 
-  b.hidden = false;
-  b.textContent = 'ENTER VR';
-  b.disabled = false;
-  b.onclick = async () => {
-    if (renderer.xr.isPresenting) return;
-    b.disabled = true;
+  let starting = false;
+  async function enterVR() {
+    if (renderer.xr.isPresenting || starting) return;
+    starting = true;
     why.textContent = 'Connecting to your headset…';
     try {
       startAudio();
@@ -1791,8 +1875,7 @@ $('flat').onclick = () => {
         needSpawn = 0;
         $('menu').hidden = false;
         $('menu').style.display = 'flex';
-        b.disabled = false;
-        b.textContent = 'ENTER VR';
+        starting = false;
       });
       await renderer.xr.setSession(session);
       $('menu').hidden = true;
@@ -1801,12 +1884,11 @@ $('flat').onclick = () => {
       needSpawn = 3;
       why.textContent = '';
     } catch (e) {
-      b.disabled = false;
-      b.textContent = 'RETRY VR';
+      starting = false;
       why.textContent = 'VR could not start (' + (e.name || 'Error') + '): ' +
         (e.message || 'Check Quest Browser permissions and try again.');
     }
-  };
+  }
 })();
 
 let needSpawn = 0, last = 0, muteHeld = false, menuHeld = false;
@@ -1832,6 +1914,8 @@ renderer.setAnimationLoop(ms => {
     }
   });
 
+  updateLocalStick();
+
   if (playing){
     grace -= dt;
     // On screen your body can collect too; in VR you have to reach with your hands.
@@ -1840,6 +1924,7 @@ renderer.setAnimationLoop(ms => {
     useMicStand(points);
     useTags(points);
     useRGB(points);
+    useStick(points);
     useRack(points);
     usePresents(points, now);
     if (vr) useComputer(hands.filter(h => h.side).map(h => h.mesh.position), dt);
@@ -1885,6 +1970,7 @@ renderer.setAnimationLoop(ms => {
   animateTags(now);
   animateFloaters(now);
   animateRGB(now);
+  animateStick(now);
   animateSnow(headPos(), dt, now);
   mapAnim.forEach(f => f(now, dt, head));
   for (const o of [...shop, ...rack]) o.label.rotation.y = Math.atan2(head.x-o.label.position.x, head.z-o.label.position.z);
