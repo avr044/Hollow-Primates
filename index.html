@@ -722,7 +722,7 @@ function moveVR(dt){
   }
   grounded = false;
   bodyCollide();
-  if (grounded && !count){ vel.x *= Math.max(0,1-6*dt); vel.z *= Math.max(0,1-6*dt); }
+  if (grounded && !count){ vel.x *= Math.max(0,1-1.5*dt); vel.z *= Math.max(0,1-1.5*dt); }   // keep your momentum between hand pushes, like Gorilla Tag
 
   const stick = hands.find(h => h.side === 'right')?.pad?.axes?.[2] || 0;
   if (Math.abs(stick) > .7 && turnReady){
