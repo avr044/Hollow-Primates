@@ -118,21 +118,29 @@ function box(x,y,z,w,h,d,kind){
   solids.push({min:V(x-w/2,y-h/2,z-d/2), max:V(x+w/2,y+h/2,z+d/2)});
   return m;
 }
-box(0,-1.5,0, 40,3,40,'floor');
-box(-14.5,3,-20.5, 23,6,1,'wall'); box(14.5,3,-20.5, 23,6,1,'wall'); box(0,3,20.5, 42,6,1,'wall');
-box(-20.5,3,0, 1,6,40,'wall'); box(20.5,3,0, 1,6,40,'wall');
-// lobby wall with doorway (safe side is z > 9)
-box(-11.5,2.5,9, 17,5,.8,'wall'); box(11.5,2.5,9, 17,5,.8,'wall');
+const GZ = 9;   // z of the lobby wall / gate: the lobby is everything south of it (z > GZ)
+const EXT = 10;   // how far the lobby's back wall was moved back
+box(0,-1.5,0, 40,3,40,'floor'); box(0,-1.5,20+EXT/2, 40,3,EXT,'floor');
+box(-14.5,3,-20.5, 23,6,1,'wall'); box(14.5,3,-20.5, 23,6,1,'wall'); box(0,3,20.5+EXT, 42,6,1,'wall');
+box(-20.5,3,0, 1,6,40,'wall'); box(20.5,3,0, 1,6,40,'wall'); box(-20.5,3,20+EXT/2, 1,6,EXT,'wall'); box(20.5,3,20+EXT/2, 1,6,EXT,'wall');
+// lobby wall with doorway at z = GZ (everything south of it is the safe zone, see SAFE_Z)
+box(-11.5,2.5,GZ, 17,5,.8,'wall'); box(11.5,2.5,GZ, 17,5,.8,'wall');
 // corridors and rooms
 box(-7,2,0, .8,4,10,'wall'); box(7,2,0, .8,4,10,'wall');
 box(-13,2,-6, 8,4,.8,'wall'); box(13,2,-6, 8,4,.8,'wall');
 box(0,2,-11, 8,4,.8,'wall');
+// Steps up to the high crystal in the east corner (17, 8): three steps and a landing right under it.
+[[2.6,.9],[4.1,1.8],[5.6,2.7]].forEach(([z,top],i) => box(17, top-.15, z, 2,.3,1.4, i%2 ? 'metal' : 'crate'));
+box(17,2.55,7.75, 2.4,.3,1.7,'metal');
+// Sky stairs in the lobby: hop up the floating platforms to the big gold-rimmed one with a crystal on top.
+for (let i=0;i<5;i++) box(-18.5+i*1.8, .55+i*1.1-.15, 22, 1.6,.3,1.6, i%2 ? 'metal' : 'crate');
+box(-8.5,5.9,22, 3.2,.3,3.2,'metal');
 // crates, pipes and ledges to climb
 [[-3,3,1],[-2,3,1.8],[3,-2,1.2],[4,-3,2.2],[-12,3,1.4],[-14,1,2.4],[12,2,1.5],[15,0,2.5],[-10,-15,1.2],[9,-15,1.8],[0,-16,1],[16,-14,2]]
   .forEach(([x,z,h]) => box(x,h/2,z, 1.4,h,1.4,'crate'));
 box(0,2.6,-3, 13,.3,1.2,'metal');
-box(-17,2,-14, 5,.4,5,'metal'); box(17,2.8,8, 5,.4,1.5,'metal');
-[[-3,-7],[3,-7],[-15,-1],[10,-11],[-6,-15],[5,5]].forEach(([x,z]) => box(x,2.5,z, .6,5,.6,'metal'));
+box(-17,2,-14, 5,.4,5,'metal');
+[[-3,-7],[3,-7],[-15,-1],[10,-11],[-6,-15]].forEach(([x,z]) => box(x,2.5,z, .6,5,.6,'metal'));
 
 const maxAniso = renderer.capabilities.getMaxAnisotropy();
 // Text resolution follows the sign's real size (about 400 pixels per metre), so big signs are sharp
@@ -189,13 +197,13 @@ const hollowSign = sign('THE HOLLOW\nDANGER', 4, 1.3, 'wood'); hollowSign.positi
 // The same wooden sign on the other side of the gate, so it reads from both directions.
 const hollowSignBack = sign('THE HOLLOW\nDANGER', 4, 1.3, 'wood'); hollowSignBack.position.set(0,4,-20.1); hollowSignBack.rotation.y = Math.PI; scene.add(hollowSignBack);
 const ventSign = sign('STAFF LOUNGE\nOWNER ONLY', 1.7, .6, 'wood'); ventSign.position.set(9.9,2.1,10.9); ventSign.rotation.y = -Math.PI/2; scene.add(ventSign);
-const title = sign('HOLLOW PRIMATE\nSAFE ZONE', 5, 1.4, 'wood'); title.position.set(0,3.6,9.45); scene.add(title);
-const CREDITS = 'CREDITS\nEthxn - Owner\nDSMod - Dev\nAVR - Dev';
+const title = sign('HOLLOW PRIMATE\nSAFE ZONE', 5, 1.4, 'wood'); title.position.set(0,3.6,GZ+.45); scene.add(title);
+const CREDITS = 'CREDITS\nEthxn - Owner\nDSMod - Dev\nAVR - Co-Owner';
 const credits = sign(CREDITS, 3.4, 2.2, 'wood');
-credits.position.set(-5.5,2.3,9.45); scene.add(credits);
+credits.position.set(-5.5,2.3,GZ+.45); scene.add(credits);
 // The same signs again on the facility side of the lobby wall, so players coming back from the Hollow can read them too.
-const creditsBack = sign(CREDITS, 3.4, 2.2, 'wood'); creditsBack.position.set(-5.5,2.3,8.55); creditsBack.rotation.y = Math.PI; scene.add(creditsBack);
-const titleBack = sign('HOLLOW PRIMATE\nSAFE ZONE', 5, 1.4, 'wood'); titleBack.position.set(0,3.6,9.35); titleBack.rotation.y = Math.PI; scene.add(titleBack);
+const creditsBack = sign(CREDITS, 3.4, 2.2, 'wood'); creditsBack.position.set(-5.5,2.3,GZ-.45); creditsBack.rotation.y = Math.PI; scene.add(creditsBack);
+const titleBack = sign('HOLLOW PRIMATE\nSAFE ZONE', 5, 1.4, 'wood'); titleBack.position.set(0,3.6,GZ+.35); titleBack.rotation.y = Math.PI; scene.add(titleBack);
 
 // ---------- the Hollow: a big second area ----------
 box(0,-1.5,-45, 52,3,50,'floor');
@@ -337,17 +345,17 @@ function startAudio(){
 }
 
 // ---------- crystals, sell machine, shop ----------
-const SPOTS = [[-2,3,2.2],[4,-3,2.6],[-12,3,1.8],[15,0,2.9],[-17,-14,2.6],[17,8,3.4],[0,-3,3.2],[0,-16,1.5],[-10,-18,.5],[10,-18,.5],[-18,5,.5],[18,-10,.5],[0,-9,.5],[-5,-1,.5],[5,2,.5],[16,-14,2.4],[-22,-30,.5],[22,-33,.5],[3,-40,3.4],[14,-46,3.2],[-15,-62,3],[0,-58,.5],[23,-67,.5],[-23,-48,.5],[17,-17,6.2],[-12,-47,3.6]];
+const SPOTS = [[-2,3,2.2],[4,-3,2.6],[-12,3,1.8],[15,0,2.9],[-17,-14,2.6],[17,8,3.4],[0,-3,3.2],[0,-16,1.5],[-10,-18,.5],[10,-18,.5],[-18,5,.5],[18,-10,.5],[0,-9,.5],[-5,-1,.5],[5,2,.5],[16,-14,2.4],[-22,-30,.5],[22,-33,.5],[3,-40,3.4],[14,-46,3.2],[-15,-62,3],[0,-58,.5],[23,-67,.5],[-23,-48,.5],[17,-17,6.2],[-12,-47,3.6],[-8.5,22,6.9]];
 const crystalMat = new THREE.MeshLambertMaterial({color:0x66f6ff, emissive:0x1aa8c0});
 const crystals = SPOTS.map(([x,z,y]) => {
   const m = new THREE.Mesh(new THREE.OctahedronGeometry(.18), crystalMat);
   m.scale.y = 1.6; m.position.set(x,y,z); scene.add(m); return {m, back:0};
 });
 let bag = 0;
-const machine = box(-8,.7,17, 1.4,1.4,1,'metal');
-const sellSign = sign('TOUCH TO SELL\n10 gold each', 1.4, .5, 'wood'); sellSign.position.set(-8,1.9,17); sellSign.rotation.y = Math.PI; scene.add(sellSign);
+const machine = box(-8,.7,17+EXT, 1.4,1.4,1,'metal');
+const sellSign = sign('TOUCH TO SELL\n10 gold each', 1.4, .5, 'wood'); sellSign.position.set(-8,1.9,17+EXT); sellSign.rotation.y = Math.PI; scene.add(sellSign);
 const button = new THREE.Mesh(new THREE.SphereGeometry(.22,16,12), new THREE.MeshBasicMaterial({color:0x3aff7a}));
-button.position.set(-8,1,16.45); scene.add(button);
+button.position.set(-8,1,16.45+EXT); scene.add(button);
 // Pickups (tags, skins, hats) are floating gems that spin and bob up and down.
 const gemGeo = () => new THREE.OctahedronGeometry(.2);
 const floaters = [];
@@ -362,10 +370,10 @@ function animateFloaters(now){
 }
 const shop = SKINS.filter(k => k.id !== 'rgb').map((s,i) => {
   const x = 1.5 + i*1.4;
-  box(x,.35,17, .6,.7,.6,'crate');
+  box(x,.35,17+EXT, .6,.7,.6,'crate');
   const orb = new THREE.Mesh(gemGeo(), new THREE.MeshBasicMaterial({color:s.color}));
-  orb.position.set(x,1,17); orb.scale.set(1,1.5,1); scene.add(orb); floaty(orb, true);
-  const label = sign('', .9, .4, 'wood'); label.position.set(x,1.55,17); label.rotation.y = Math.PI; scene.add(label);
+  orb.position.set(x,1,17+EXT); orb.scale.set(1,1.5,1); scene.add(orb); floaty(orb, true);
+  const label = sign('', .9, .4, 'wood'); label.position.set(x,1.55,17+EXT); label.rotation.y = Math.PI; scene.add(label);
   return {s, orb, label, touching:false};
 });
 
@@ -417,7 +425,7 @@ function makeMonster(home, speed){
 }
 const monsters = [makeMonster([-13,-12], 2.4), makeMonster([13,-12], 2.9), makeMonster([0,-17], 2.1)];
 // Per-monster settings: roaming bounds [minX,maxX,minZ,maxZ], catch reach, size, eye height, sight range
-monsters.forEach(m => Object.assign(m, {area:[-18,18,-18,7], reach:.8, radius:.45, eyeY:1.9, sight:60, fly:false}));
+monsters.forEach(m => Object.assign(m, {area:[-18,18,-18,7], reach:.8, radius:.45, eyeY:1.9, sight:60, aggro:10, fly:false}));
 function creature(home, speed, build, opts){
   const g = new THREE.Group();
   const add = (geo, color, x,y,z, glow) => {
@@ -436,7 +444,7 @@ creature([-12,-34], 3.4, add => {
   const legs = [];
   for (const side of [-1,1]) for (let i=0;i<4;i++){ const l = add(cube(.65,.07,.07), 0x24090c, side*.55,.3,-.35+i*.22); l.rotation.z = -side*.55; legs.push(l); }
   return (t, fast) => legs.forEach((l,i) => l.rotation.y = Math.sin(t*(fast ? 22 : 9) + i*1.7)*.35);
-}, {reach:.8, radius:.5, eyeY:.7, sight:60, fly:false});
+}, {reach:.8, radius:.5, eyeY:.7, sight:60, aggro:9, fly:false});
 // Rootback: huge and slow, with a long reach
 creature([6,-60], 1.9, add => {
   add(cube(1.2,1.5,.8), 0x3b2a18, 0,2.1,0); add(cube(.6,.5,.5), 0x2a1d10, 0,3.1,.15);
@@ -445,14 +453,28 @@ creature([6,-60], 1.9, add => {
   const arms = [add(cube(.3,1.9,.3), 0x2a1d10, -.85,1.7,0), add(cube(.3,1.9,.3), 0x2a1d10, .85,1.7,0)];
   const legs = [add(cube(.4,1.4,.4), 0x2a1d10, -.35,.7,0), add(cube(.4,1.4,.4), 0x2a1d10, .35,.7,0)];
   return (t, fast) => { const w = Math.sin(t*(fast ? 6 : 3))*.45; arms[0].rotation.x = w; arms[1].rotation.x = -w; legs[0].rotation.x = -w*.6; legs[1].rotation.x = w*.6; };
-}, {reach:1.3, radius:.8, eyeY:3.1, sight:60, fly:false});
+}, {reach:1.3, radius:.8, eyeY:3.1, sight:60, aggro:8, fly:false});
 // Wisp: a floating light that can reach you on low ledges
 creature([14,-40], 2.5, add => {
   add(ball(.28), 0x9fd8ff, 0,0,0, true);
   for (const x of [-.1,.1]) add(ball(.05), 0x001020, x,.05,.26, true);
   const bits = [0,1,2,3,4].map(() => add(ball(.07), 0x5aa8ff, 0,0,0, true));
   return t => bits.forEach((b,i) => b.position.set(Math.cos(t*3+i*1.26)*.55, Math.sin(t*4+i)*.2, Math.sin(t*3+i*1.26)*.55));
-}, {reach:.8, radius:.35, eyeY:1.4, sight:60, fly:true});
+}, {reach:.8, radius:.35, eyeY:1.4, sight:60, aggro:12, fly:true});
+// ---------- safe zone + chase radius ----------
+// The safe zone is the whole lobby: anywhere with z >= SAFE_Z (the lobby wall) is safe.
+const SAFE_Z = GZ;
+light(0, 3, SAFE_Z+2, 0x7dffb0, .5, 10);
+// Each monster notices you inside its own radius (a faint red ring on the floor shows it) and gives up beyond 1.7x that.
+const AGGRO = {default:10};
+monsters.forEach((m,i) => { if (!m.aggro) m.aggro = AGGRO.default; });
+monsters.forEach(m => {
+  m.ring = new THREE.Mesh(new THREE.RingGeometry(m.aggro-.12, m.aggro, 64), new THREE.MeshBasicMaterial({color:0xff2a2a, transparent:true, opacity:.12, side:THREE.DoubleSide, depthWrite:false, fog:false}));
+  m.ring.rotation.x = -Math.PI/2; scene.add(m.ring);
+});
+let wasSafe = true;
+// A monster only cares about players standing in its own map (its roaming area plus a little margin).
+const inMap = (m, q) => q.x > m.area[0]-2 && q.x < m.area[1]+2 && q.z > m.area[2]-2 && q.z < m.area[3]+2;
 const ray = new THREE.Ray(), tmpBox = new THREE.Box3(), hitPoint = V();
 function canSee(from, to){
   const dir = to.clone().sub(from), len = dir.length(); ray.set(from, dir.normalize());
@@ -463,15 +485,20 @@ let scare = 0, grace = 3;
 function updateMonsters(head, now, dt){
   const players = [...(playing && !mods.ghost ? [head] : []), ...[...net.others.values()].map(a => a.pos)];
   const guest = !net.host && net.conns.length > 0;
+  if (playing){
+    const safe = head.z >= SAFE_Z;
+    if (safe !== wasSafe && grace <= 0){ say(safe ? 'Safe zone' : 'Danger: monsters can sense you'); beep(safe ? 660 : 180, .25, 'sine', .08, safe ? 880 : 120); }
+    wasSafe = safe;
+  }
   for (const m of monsters){
     const p = m.g.position, eyes = V(p.x,m.eyeY,p.z);
     if (guest){
       if (m.net){ const k = Math.min(1, dt*12); p.x += (m.net.x-p.x)*k; p.z += (m.net.z-p.z)*k; m.g.rotation.y = m.net.ry; m.chasing = m.net.chasing; }
     } else if (!mods.freeze){
-      let target = null, best = m.sight;
+      let target = null, best = m.chasing ? m.aggro*1.7 : m.aggro;
       for (const q of players){
         const d = Math.hypot(q.x-p.x, q.z-p.z);
-        if (q.z < 9 && !inVent(q) && d < best){ target = q; best = d; }
+        if (q.z < SAFE_Z && !inVent(q) && inMap(m, q) && d < best){ target = q; best = d; }
       }
       if (target){ if (!m.chasing) beep(140,.8,'sawtooth',.16,55); m.chasing = true; m.goal.set(target.x,0,target.z); }
       const gx = m.goal.x-p.x, gz = m.goal.z-p.z, gd = Math.hypot(gx,gz);
@@ -482,10 +509,12 @@ function updateMonsters(head, now, dt){
         m.goal.set(Math.max(x0,Math.min(x1, p.x + (Math.random()-.5)*16)), 0, Math.max(z0,Math.min(z1, p.z + (Math.random()-.5)*16)));
       } else if (gd > .05){
         const step = (m.chasing ? m.speed : 1) * dt, next = V(p.x + gx/gd*step, .8, p.z + gz/gd*step);
-        pushOut(next, m.radius); p.set(next.x, 0, Math.min(next.z, m.area[3]+.8));
+        pushOut(next, m.radius);
+        p.set(Math.max(m.area[0]-.8, Math.min(m.area[1]+.8, next.x)), 0, Math.max(m.area[2]-.8, Math.min(m.area[3]+.8, next.z)));
         m.g.rotation.y = Math.atan2(gx,gz);
       }
     }
+    m.ring.position.set(p.x, .05, p.z); m.ring.material.opacity = m.chasing ? .3 + Math.sin(now*10)*.1 : .1;
     p.y = m.fly ? 1.4 + Math.sin(now*2)*.5 : 0;
     if (m.animate) m.animate(now, m.chasing);
     else {
@@ -493,7 +522,7 @@ function updateMonsters(head, now, dt){
       m.arms[0].rotation.x = m.chasing ? -1.4+swing*.3 : swing; m.arms[1].rotation.x = m.chasing ? -1.4-swing*.3 : -swing;
       m.legs[0].rotation.x = -swing; m.legs[1].rotation.x = swing;
     }
-    if (playing && !inVent(head) && !mods.ghost && !mods.freeze && grace <= 0 && scare <= 0 && Math.hypot(head.x-p.x, head.z-p.z) < m.reach && head.z < 9 && (m.fly ? Math.abs(head.y-p.y) < 1.1 : head.y < 3.2)){
+    if (playing && !inVent(head) && !mods.ghost && !mods.freeze && grace <= 0 && scare <= 0 && Math.hypot(head.x-p.x, head.z-p.z) < m.reach && head.z < SAFE_Z && (m.fly ? Math.abs(head.y-p.y) < 1.1 : head.y < 3.2)){
       scare = 1.3; bag = 0; say('Caught! You dropped your crystals');
       beep(900,1.1,'sawtooth',.2,90);
     }
@@ -1116,10 +1145,10 @@ function dress(a, look, now, viewer){
 // Hat rack in the lobby: touch to buy or wear, touch again to take off.
 const rack = HATS.map((hat,i) => {
   const x = 9 + i*1.2;
-  box(x,.3,17, .45,.6,.45,'crate');
-  const model = makeHat(hat.id); if (hat.id === 'santa' && !CHRISTMAS) model.visible = false; model.position.set(x, hat.id === 'glasses' ? .85 : .65, 17); scene.add(model); floaty(model, false);
-  const label = sign('', .8, .34, 'wood'); label.position.set(x,1.55,17); scene.add(label);
-  return {hat, model, label, spot:V(x,.88,17), touching:false};
+  box(x,.3,17+EXT, .45,.6,.45,'crate');
+  const model = makeHat(hat.id); if (hat.id === 'santa' && !CHRISTMAS) model.visible = false; model.position.set(x, hat.id === 'glasses' ? .85 : .65, 17+EXT); scene.add(model); floaty(model, false);
+  const label = sign('', .8, .34, 'wood'); label.position.set(x,1.55,17+EXT); scene.add(label);
+  return {hat, model, label, spot:V(x,.88,17+EXT), touching:false};
 });
 function useRack(points){
   for (const item of rack){
@@ -1140,7 +1169,7 @@ function useRack(points){
 
 // ---------- computer ----------
 // Type with your hands in VR, or click / tap the keys on screen.
-const PC_X = -4, PC_Z = 17.5;
+const PC_X = -4, PC_Z = 17.5+EXT;
 const pc = {mode:'NAME', text:save.name, wait:0};
 const screenText = sign('', 1.15, .42); screenText.position.set(PC_X,1.38,PC_Z); screenText.rotation.y = Math.PI; scene.add(screenText);
 const casing = new THREE.Mesh(new THREE.BoxGeometry(1.3,1.25,.06), new THREE.MeshLambertMaterial({color:0x3a444d})); casing.position.set(PC_X,1.02,PC_Z+.08); scene.add(casing);
@@ -1216,9 +1245,9 @@ function snowman(x,z){
 }
 const presents = [];
 if (CHRISTMAS){
-  [[-17,18],[-17,11],[-13,18],[18.5,18.5],[-16,6],[17,-3],[-16,-9],[-20,-35],[18,-33],[-3,-47],[12,-66],[-18,-56]].forEach(([x,z]) => pine(x,z));
+  [[-17,18+EXT],[-17,11],[-13,18+EXT],[18.5,18.5+EXT],[-16,6],[17,-3],[-16,-9],[-20,-35],[18,-33],[-3,-47],[12,-66],[-18,-56]].forEach(([x,z]) => pine(x,z));
   [[-19,13],[18.5,14],[16,4],[-10,-34],[9,-50]].forEach(([x,z]) => snowman(x,z));
-  [[-16,17],[19,16],[-15,5],[16,-4],[-17,-17],[17,-17],[-19,-33],[17,-32],[-2,-46],[12,-64]].forEach(([x,z],i) => {
+  [[-16,17+EXT],[19,16+EXT],[-15,5],[16,-4],[-17,-17],[17,-17],[-19,-33],[17,-32],[-2,-46],[12,-64]].forEach(([x,z],i) => {
     const g = new THREE.Group(); g.position.set(x,.2,z); scene.add(g);
     glowing(new THREE.BoxGeometry(.34,.34,.34), bulbs[i%3], 0,0,0, g);
     glowing(new THREE.BoxGeometry(.36,.36,.07), bulbs[3], 0,0,0, g);
@@ -1226,7 +1255,7 @@ if (CHRISTMAS){
     presents.push({g, back:0});
   });
 }
-const xmasSign = sign('MERRY CHRISTMAS\nFIND THE PRESENTS', 3.2, 1.1, 'wood'); xmasSign.position.set(-1.1,3,19.9); xmasSign.rotation.y = Math.PI; xmasSign.visible = CHRISTMAS; scene.add(xmasSign);
+const xmasSign = sign('MERRY CHRISTMAS\nFIND THE PRESENTS', 3.2, 1.1, 'wood'); xmasSign.position.set(-1.1,3,19.9+EXT); xmasSign.rotation.y = Math.PI; xmasSign.visible = CHRISTMAS; scene.add(xmasSign);
 function usePresents(points, now){
   for (const p of presents){
     if (!p.g.visible){ if (now > p.back) p.g.visible = true; continue; }
@@ -1282,8 +1311,8 @@ const sky = new THREE.Group(); scene.add(sky);
 {
   const geo = new THREE.ConeGeometry(2.4,9,7), mat = new THREE.MeshBasicMaterial({color:0x07111d, fog:false});
   const plant = (x,z) => { const t = new THREE.Mesh(geo, mat), s = .7 + Math.random()*.7; t.scale.set(s,s,s); t.position.set(x, 4.5*s - 1, z); scene.add(t); };
-  for (let z=30; z>-82; z-=7){ plant(-34 - Math.random()*6, z + Math.random()*3); plant(34 + Math.random()*6, z + Math.random()*3); }
-  for (let x=-28; x<=28; x+=7){ plant(x + Math.random()*3, 30 + Math.random()*5); plant(x + Math.random()*3, -80 - Math.random()*5); }
+  for (let z=30+EXT; z>-82; z-=7){ plant(-34 - Math.random()*6, z + Math.random()*3); plant(34 + Math.random()*6, z + Math.random()*3); }
+  for (let x=-28; x<=28; x+=7){ plant(x + Math.random()*3, 30+EXT + Math.random()*5); plant(x + Math.random()*3, -80 - Math.random()*5); }
 }
 
 // Lobby: rug under the spawn point.
@@ -1294,7 +1323,7 @@ flat(decal(new THREE.RingGeometry(2.25,2.4,32), 0xffc23a, 0,.026,14));
 const twinkle = [];
 if (CHRISTMAS){
   const geo = new THREE.SphereGeometry(.07,8,6), mats = [0xff3030,0x30ff60,0x40a0ff,0xffd030].map(color => new THREE.MeshBasicMaterial({color}));
-  for (const z of [11.2, 18.6]){
+  for (const z of [11.2, 20, 18.6+EXT]){
     const pts = [];
     for (let i=0;i<=40;i++){
       const x = -19.95 + i/40*39.9, y = 4.9 - Math.sin(((i%10)/10)*Math.PI)*.45;
@@ -1391,8 +1420,10 @@ mapAnim.push(now => {
       }
     }
     for (let i=0;i<1500;i++){ g.fillStyle = rnd() < .5 ? 'rgba(0,0,0,.06)' : 'rgba(255,230,190,.04)'; g.fillRect(rnd()*w, rnd()*h, 3, 1); }   // scuffs
-  }, 10, 2.65);
-  surface(new THREE.PlaneGeometry(40,10.6), deck, 0,.01,14.7, -Math.PI/2);
+  }, 10, (10.6+EXT)/4);
+  surface(new THREE.PlaneGeometry(40,10.6+EXT), deck, 0,.01,14.7+EXT/2, -Math.PI/2);
+  const deckH = 9.4-(GZ+.4), deck2 = deck.clone(); deck2.needsUpdate = true; deck2.repeat.set(10, deckH/4);
+  if (deckH > .01) surface(new THREE.PlaneGeometry(40,deckH), deck2, 0,.011,(GZ+.4+9.4)/2, -Math.PI/2);   // deck runs right up to the wall
 
   // Panelled walls (wainscot) with a dark chair rail.
   const wains = (len) => paint(256,256,(g,w,h) => {
@@ -1411,8 +1442,8 @@ mapAnim.push(now => {
     const rail = new THREE.Mesh(new THREE.BoxGeometry(len,.07,.06), lam(0x23150a));
     rail.position.set(cx,1.18,cz); rail.rotation.y = ry; scene.add(rail);
   };
-  wall(-11.75,9.42,16.3,0); wall(6.8,9.42,6.4,0,6);          // north wall, either side of the gate and the vent
-  wall(-19.96,14.7,10.6,Math.PI/2); wall(19.96,14.7,10.6,-Math.PI/2); wall(0,19.96,39.8,Math.PI);
+  wall(-11.75,GZ+.42,16.3,0); wall(6.8,GZ+.42,6.4,0,6);          // north wall, either side of the gate
+  wall(-19.96,(GZ+.4+20+EXT)/2,20+EXT-GZ-.4,Math.PI/2); wall(19.96,(GZ+.4+20+EXT)/2,20+EXT-GZ-.4,-Math.PI/2); wall(0,19.96+EXT,39.8,Math.PI);
 
   // The Hollow gate: real stone, with two lanterns.
   tex.brick = paint(128,128,(g,w,h) => {
@@ -1423,18 +1454,18 @@ mapAnim.push(now => {
     }
     for (let i=0;i<500;i++){ g.fillStyle = rnd() < .5 ? 'rgba(0,0,0,.12)' : 'rgba(255,255,255,.06)'; g.fillRect(rnd()*w, rnd()*h, 2, 2); }
   });
-  box(0,4.75,9, 6,.5,.8,'brick');
-  box(-3.3,2.3,9.7, .6,4.6,.6,'brick'); box(3.3,2.3,9.7, .6,4.6,.6,'brick');
-  box(-3.3,4.68,9.7, .8,.12,.8,'metal'); box(3.3,4.68,9.7, .8,.12,.8,'metal');   // stone caps
+  box(0,4.75,GZ, 6,.5,.8,'brick');
+  box(-3.3,2.3,GZ+.7, .6,4.6,.6,'brick'); box(3.3,2.3,GZ+.7, .6,4.6,.6,'brick');
+  box(-3.3,4.68,GZ+.7, .8,.12,.8,'metal'); box(3.3,4.68,GZ+.7, .8,.12,.8,'metal');   // stone caps
   const lanterns = [-1,1].map(side => {
-    const g = new THREE.Group(); g.position.set(side*3.3,3.2,10.07); scene.add(g);
+    const g = new THREE.Group(); g.position.set(side*3.3,3.2,GZ+1.07); scene.add(g);
     const cage = new THREE.Mesh(new THREE.BoxGeometry(.18,.3,.18), lam(0x1a1a1c)); g.add(cage);
     const flame = new THREE.Mesh(new THREE.BoxGeometry(.11,.2,.11), new THREE.MeshBasicMaterial({color:0xffb04a})); g.add(flame);
-    const l = light(side*3.3,3.2,10.6, 0xffa24a, .8, 8);
+    const l = light(side*3.3,3.2,GZ+1.6, 0xffa24a, .8, 8);
     return l;
   });
   mapAnim.push(now => lanterns.forEach((l,i) => l.intensity = .75 + .12*Math.sin(now*9+i*2) + .06*Math.sin(now*23+i)));
-  for (let i=0;i<12;i++) surface(new THREE.PlaneGeometry(.5,.5), null, -2.75+i*.5,.03,10.05, -Math.PI/2).material.color.setHex(i%2 ? 0x1c1c1c : 0xb08d2a);   // painted hazard stripe
+  for (let i=0;i<12;i++) surface(new THREE.PlaneGeometry(.5,.5), null, -2.75+i*.5,.03,GZ+1.05, -Math.PI/2).material.color.setHex(i%2 ? 0x1c1c1c : 0xb08d2a);   // painted hazard stripe
 
   // Woven rugs: a runner to the gate and one under each stop.
   const rugTex = (base, accent, rx, ry) => paint(256,256,(g,w,h) => {
@@ -1446,26 +1477,26 @@ mapAnim.push(now => {
     g.globalAlpha = 1;
     for (let i=0;i<2500;i++){ g.fillStyle = rnd() < .5 ? 'rgba(0,0,0,.09)' : 'rgba(255,255,255,.05)'; g.fillRect(rnd()*w, rnd()*h, 2, 2); }   // worn pile
   }, rx, ry);
-  surface(new THREE.PlaneGeometry(1.8,2.4), rugTex('#5a1620','#c9a24a',1,1), 0,.018,10.6, -Math.PI/2);
+  surface(new THREE.PlaneGeometry(1.8,2.4), rugTex('#5a1620','#c9a24a',1,1), 0,.018,GZ+1.6, -Math.PI/2);
   const ZONES = [['SELL CRYSTALS',-8,2.4,'#27483a','#b9c9a0'], ['COMPUTER',-4,2.2,'#22304a','#9fb4d0'], ['SKINS',3.6,5.8,'#5a1b26','#d0a85a'], ['HATS',12.6,8.8,'#4a3320','#c9a86a']];
-  ZONES.forEach(([name,x,w,base,accent]) => surface(new THREE.PlaneGeometry(w-.1,2.2), rugTex(base,accent,Math.max(1,Math.round(w/2.4)),1), x,.02,17.3, -Math.PI/2));
+  ZONES.forEach(([name,x,w,base,accent]) => surface(new THREE.PlaneGeometry(w-.1,2.2), rugTex(base,accent,Math.max(1,Math.round(w/2.4)),1), x,.02,17.3+EXT, -Math.PI/2));
 
   // Back wall of each stop: wood paneling, two shelves, a few props, a painted sign.
   const props = [0x8a6a4a,0x5d6d58,0x7a4a3a,0xa89870,0x4a5a6a,0x6b5a7a].map(lam);
   ZONES.forEach(([name,x,w]) => {
-    surface(new THREE.PlaneGeometry(w,2.3), wains(w/1.4), x,2.3,19.95, 0,Math.PI);
+    surface(new THREE.PlaneGeometry(w,2.3), wains(w/1.4), x,2.3,19.95+EXT, 0,Math.PI);
     for (const y of [1.25,2.3]){
-      const board = new THREE.Mesh(new THREE.BoxGeometry(w,.05,.28), lam(0x3a2515)); board.position.set(x,y,19.8); scene.add(board);
+      const board = new THREE.Mesh(new THREE.BoxGeometry(w,.05,.28), lam(0x3a2515)); board.position.set(x,y,19.8+EXT); scene.add(board);
       for (let px = x - w/2 + .3; px < x + w/2 - .2;){
         const k = rnd(), jar = k < .4, h = jar ? .18 + rnd()*.12 : .12 + rnd()*.14, ww = jar ? .14 : .16 + rnd()*.1;
         const geo = jar ? new THREE.CylinderGeometry(.07,.07,h,10) : new THREE.BoxGeometry(ww,h,.14);
-        const p = new THREE.Mesh(geo, props[Math.floor(rnd()*props.length)]); p.position.set(px+ww/2, y+.025+h/2, 19.8); scene.add(p);
+        const p = new THREE.Mesh(geo, props[Math.floor(rnd()*props.length)]); p.position.set(px+ww/2, y+.025+h/2, 19.8+EXT); scene.add(p);
         px += ww + .1 + rnd()*.18;
       }
     }
-    const banner = sign(name, Math.min(2.2, w), .5, 'wood'); banner.position.set(x,3.85,19.9); banner.rotation.y = Math.PI; scene.add(banner);
+    const banner = sign(name, Math.min(2.2, w), .5, 'wood'); banner.position.set(x,3.85,19.9+EXT); banner.rotation.y = Math.PI; scene.add(banner);
   });
-  light(-6,3.4,16.5, 0xffcf94, .6, 10); light(9,3.4,16.5, 0xffcf94, .6, 10);   // warm lamps over the stops
+  light(-6,3.4,16.5+EXT, 0xffcf94, .6, 10); light(9,3.4,16.5+EXT, 0xffcf94, .6, 10); light(0,3.5,19, 0xffd9a0, .7, 14);   // warm lamps over the stops
 
   const west = sign('CAMPFIRE\nHANG OUT', 2.2, .7, 'wood'); west.position.set(-19.9,3.2,14.5); west.rotation.y = Math.PI/2; scene.add(west);
   const east = sign('THE HOLLOW\nGATE IS NORTH', 2.6, .7, 'wood'); east.position.set(19.9,3.2,14.5); east.rotation.y = -Math.PI/2; scene.add(east);
