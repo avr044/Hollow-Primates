@@ -848,9 +848,9 @@ function bodyCollide(){
 
 // How much of your arm swing turns into running speed when your hands push off the floor (1 = full speed, lower = slower).
 // Climbing walls and ceilings is not affected.
-const RUN_SCALE = .4;
-const VR_SPEED = {mult:.9, max:6, up:4.5, fly:4};        // normal
-const VR_SUPER = {mult:1.2, max:8.5, up:5.5, fly:6.5};  // super speed on, still much slower than before
+const RUN_SCALE = .6;
+const VR_SPEED = {mult:1.2, max:8, up:4.5, fly:5};        // normal
+const VR_SUPER = {mult:1.6, max:11, up:5.5, fly:8};  // super speed on
 function moveVR(dt){
   // Gorilla Tag movement: your hands are solid balls. Push a hand into the floor, a wall or a crate and it stays put while your
   // whole body is shoved the other way. Swing your arms to run, climb, swing off walls, and let go to fly with the speed you built.
@@ -1163,17 +1163,35 @@ function animateRGB(now){
 // ---------- stick (right hand cosmetic, picked up inside the staff vent) ----------
 // Deliberately rough: 5-sided, flat shaded, a bit crooked, two stubs and a blocky tip. It lies along -z from the hand.
 const STICK_X = 18.6, STICK_Z = 14;
-const stickMat = new THREE.MeshLambertMaterial({color:0x6e4b2a, flatShading:true}), stickDark = new THREE.MeshLambertMaterial({color:0x4f361d, flatShading:true});
-const stickGeoA = new THREE.CylinderGeometry(.016,.024,.5,5,1), stickGeoB = new THREE.CylinderGeometry(.008,.016,.5,5,1);
-const stickGeoStub = new THREE.CylinderGeometry(.006,.012,.12,4,1), stickGeoKnob = new THREE.BoxGeometry(.05,.045,.05);
-function makeStick(){
-  const g = new THREE.Group();
-  const a = new THREE.Mesh(stickGeoA, stickMat); a.rotation.x = -Math.PI/2; a.position.z = -.1; g.add(a);          // z +.15 .. -.35
-  const tip = new THREE.Group(); tip.position.z = -.35; tip.rotation.y = .07; g.add(tip);                           // slightly bent upper half
-  const b = new THREE.Mesh(stickGeoB, stickMat); b.rotation.x = -Math.PI/2; b.position.z = -.25; tip.add(b);
-  const n1 = new THREE.Mesh(stickGeoStub, stickDark); n1.position.set(.03,.03,-.28); n1.rotation.z = -.9; g.add(n1);
-  const n2 = new THREE.Mesh(stickGeoStub, stickDark); n2.position.set(-.025,.018,-.55); n2.rotation.z = .8; tip.add(n2);
-  const k = new THREE.Mesh(stickGeoKnob, stickDark); k.position.z = -.5; k.rotation.y = .6; tip.add(k);
+const stickMat = new THREE.MeshLambertMaterial({color:0x4e3016, flatShading:true});
+const STICK_SCALE = .7;   // 1 = about 1 m long; the whole stick (length and thickness) scales with this
+const stickGeos = new Map();
+function stickGeo(rTip, rBase, len){   // 6-sided prism, cached; thin end points along -z once rotated
+  const k = rTip + '|' + rBase + '|' + len; let g = stickGeos.get(k);
+  if (!g){ g = new THREE.CylinderGeometry(rTip, rBase, len, 6, 1); stickGeos.set(k, g); }
+  return g;
+}
+// A chain of straight pieces; each one turns by `turn` radians (+ = left, seen from above) at the end of the previous one.
+// Returns the piece frames so forks can be hung off them (a frame's origin is the piece's start, the piece runs along -z).
+function stickLimb(parent, pieces, atZ, yaw, mat){
+  const root = new THREE.Group(); root.position.z = atZ; root.rotation.y = yaw; parent.add(root);
+  const segs = []; let at = root;
+  pieces.forEach(([len, rBase, rTip, turn], i) => {
+    const seg = new THREE.Group(); seg.rotation.y = turn; at.add(seg); segs.push(seg);
+    const L = len + (i < pieces.length-1 ? .014 : 0);   // overlap into the next piece so bends leave no gap
+    const m = new THREE.Mesh(stickGeo(rTip, rBase, L), mat); m.rotation.x = -Math.PI/2; m.position.z = -L/2; seg.add(m);
+    const nxt = new THREE.Group(); nxt.position.z = -len; seg.add(nxt); at = nxt;
+  });
+  return segs;
+}
+// Low-poly branch copied from the reference picture (about 1 m long, thick flat-cut end behind the hand):
+// a trunk of three prisms with two gentle bends, a long fork to the right that kinks back up, and a short elbow to the left near the tip.
+// Avatars (other players and your mirror image) get their own material: the mirror clips every material on its avatars, and a shared one would clip your own stick away too.
+function makeStick(own){
+  const g = new THREE.Group(), mat = own ? stickMat.clone() : stickMat; g.scale.setScalar(STICK_SCALE);
+  const trunk = stickLimb(g, [[.42,.038,.033,0],[.29,.033,.027,-.08],[.29,.027,.017,.21]], .1, 0, mat);
+  stickLimb(trunk[1], [[.16,.019,.017,0],[.146,.017,.011,.38]], -.125, -.62, mat);    // right fork: straight out, then bends 22 degrees back toward the tip
+  stickLimb(trunk[2], [[.124,.017,.015,0],[.082,.015,.011,.61]], -.1, .62, mat);      // left elbow: out sideways, then 35 degrees further round
   return g;
 }
 const rightSlot = () => { const i = hands.findIndex(h => h.side === 'right'); return i < 0 ? 1 : i; };   // which controller index is the right hand (flat mode: 1)
@@ -1185,8 +1203,8 @@ function updateLocalStick(){
 }
 const stickOrb = new THREE.Mesh(gemGeo(), new THREE.MeshBasicMaterial({color:0xe0a050})); stickOrb.position.set(STICK_X,.9,STICK_Z); stickOrb.scale.set(1,1.5,1); scene.add(stickOrb); floaty(stickOrb, true);
 const stickSpin = new THREE.Group(); stickSpin.position.set(STICK_X,1.4,STICK_Z); scene.add(stickSpin);
-const stickShow = makeStick(); stickShow.position.z = .35; stickSpin.add(stickShow);
-const stickSign = sign('STICK\nRIGHT HAND', 1.1, .45, 'wood'); stickSign.position.set(STICK_X,2,STICK_Z); stickSign.rotation.y = -Math.PI/2; scene.add(stickSign);
+const stickShow = makeStick(); stickShow.position.z = .4*STICK_SCALE; stickSpin.add(stickShow);
+const stickSign = sign('STICK', .8, .3, 'wood'); stickSign.position.set(STICK_X,2,STICK_Z); stickSign.rotation.y = -Math.PI/2; scene.add(stickSign);
 let stickTouching = false;
 function useStick(points){
   const touching = points.some(q => inVent(q) && hitOrb(q, stickOrb.position));
@@ -1299,7 +1317,7 @@ function dress(a, look, now, viewer){
     if (a.tagMesh) a.g.remove(a.tagMesh);
     if (a.nameMesh) a.g.remove(a.nameMesh);
     if (a.stickMesh && a.stickMesh.parent) a.stickMesh.parent.remove(a.stickMesh);
-    a.stickMesh = slot ? makeStick() : null; if (a.stickMesh) a.hs[slot-1].add(a.stickMesh);
+    a.stickMesh = slot ? makeStick(true) : null; if (a.stickMesh) a.hs[slot-1].add(a.stickMesh);
     a.extra = new THREE.Group(); a.head.add(a.extra);
     if (look.hat) a.extra.add(makeHat(look.hat));
     if (tag === BETA) a.extra.add(makeMustache());
