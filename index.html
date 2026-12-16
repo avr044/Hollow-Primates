@@ -713,17 +713,25 @@ function moveVR(dt){
   readHands();
   const push = V(); let count = 0;
   for (const h of hands){
-    if (!h.tracked){ h.anchor = null; continue; }
+    if (!h.tracked){ h.anchor = null; h.prevL = null; continue; }
     const want = localToWorld(h.lpos), p = want.clone();
-    const n = pushOut(p, .085);
-    const d = p.clone().sub(want);
-    if (n && d.lengthSq() > 1e-8){
+    // how far your real hand moved this frame (in the world)
+    const dl = h.prevL ? h.lpos.clone().sub(h.prevL).applyAxisAngle(UP, rig.rotation.y) : V();
+    if (dl.length() > .5) dl.set(0,0,0);   // tracking glitch
+    (h.prevL = h.prevL || V()).copy(h.lpos);
+    let n = pushOut(p, .085), grab = n;
+    if (!n){ const q = want.clone(); grab = pushOut(q, .085 + .012); }   // touching, not pushing in: still grips
+    if (grab){
       if (!h.anchor){ beep(90,.07,'square',.05); h.pad?.hapticActuators?.[0]?.pulse(.4,30); }
-      h.anchor = p; h.normal.copy(n); count++;
-      // Only tiny floor overlaps are softened (tracking jitter); a real shove down launches you.
-      if (n.y > .6 && Math.abs(d.y) < .01) d.y *= .3;
+      h.anchor = n ? p : want.clone(); h.normal.copy(grab); count++;
+      const move = p.clone().sub(want);
+      // The hand grips the surface: the hand stays put, so your body moves the opposite way to your arm.
+      // On the floor that only works sideways (pull yourself along); on walls and ceilings it works every way (climbing).
+      move.x -= dl.x; move.z -= dl.z;
+      if (grab.y <= .6) move.y -= dl.y;
+      else if (n && Math.abs(move.y) < .01) move.y *= .3;   // tiny floor overlap = tracking jitter, ignore most of it
       // strongest push on each axis, so two hands on the same surface do not double it
-      for (const k of ['x','y','z']) if (Math.abs(d[k]) > Math.abs(push[k])) push[k] = d[k];
+      for (const k of ['x','y','z']) if (Math.abs(move[k]) > Math.abs(push[k])) push[k] = move[k];
     } else h.anchor = null;
   }
   if (!mods.fly) vel.y -= (mods.lowGravity ? 3 : 9.8)*dt;
