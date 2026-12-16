@@ -269,6 +269,15 @@ const hands = [0,1].map(i => {
 });
 const wrist = sign('', .24, .13); scene.add(wrist);
 
+// Arm reach: virtual hands are pushed out from your shoulder by this factor (1 = real arm length). Raise it for longer arms.
+const ARM_REACH = 1.6;
+const _sh = V();
+function extendArm(p){
+  const hp = headPose().pos;
+  _sh.set(hp.x, hp.y - .2, hp.z);   // shoulder is roughly 20cm below the head
+  p.sub(_sh).multiplyScalar(ARM_REACH).add(_sh);
+}
+
 // Reads where a hand is, in play-space. Works with controllers AND with bare hand tracking (no controllers).
 // Call once per frame before anything uses h.lpos / h.lquat / h.pinch.
 function readHands(){
@@ -283,6 +292,7 @@ function readHands(){
       if (!j) continue;
       const t = j.transform;
       h.lpos.set(t.position.x, t.position.y, t.position.z);
+      extendArm(h.lpos);
       h.lquat.set(t.orientation.x, t.orientation.y, t.orientation.z, t.orientation.w);
       let a = null, b = null;
       try { a = frame.getJointPose(h.src.hand.get('thumb-tip'), space); b = frame.getJointPose(h.src.hand.get('index-finger-tip'), space); } catch(e) {}
@@ -291,6 +301,7 @@ function readHands(){
     } else if (!h.src.hand){
       if (h.grip.position.lengthSq() < 1e-9) continue;   // not tracked yet: it would sit on the floor and pin you
       h.lpos.copy(h.grip.position); h.lquat.copy(h.grip.quaternion);
+      extendArm(h.lpos);
       h.pinch = !!h.pad?.buttons?.[0]?.pressed;
       h.tracked = true;
     }
