@@ -619,7 +619,7 @@ function updateAvatar(id, d){
   a.wear = {skin:String(d.s), tag:validTag(d.g), hat:validHat(d.h), name:cleanName(d.n), code:cleanCode(d.k)};
     maybeCall(id, d.v);
 }
-function removeAvatar(id){ hangUp(id); const a = net.others.get(id); if (a){ scene.remove(a.g); net.others.delete(id); } }
+function removeAvatar(id){ hangUp(id); const a = net.others.get(id); if (a){ scene.remove(a.g); if (a.refl) scene.remove(a.refl.g); net.others.delete(id); } }
 function smoothAvatars(dt){
   const k = Math.min(1, dt*14);
   for (const a of net.others.values()){
@@ -746,6 +746,9 @@ function bodyCollide(){
   }
 }
 
+// How much of your arm swing turns into running speed when your hands push off the floor (1 = full speed, lower = slower).
+// Climbing walls and ceilings is not affected.
+const RUN_SCALE = .55;
 function moveVR(dt){
   // Gorilla Tag movement: your hands are solid balls. Push a hand into the floor, a wall or a crate and it stays put while your
   // whole body is shoved the other way. Swing your arms to run, climb, swing off walls, and let go to fly with the speed you built.
@@ -767,7 +770,8 @@ function moveVR(dt){
       const move = p.clone().sub(want);
       // The hand grips the surface: the hand stays put, so your body moves the opposite way to your arm.
       // On the floor that only works sideways (pull yourself along); on walls and ceilings it works every way (climbing).
-      move.x -= dl.x; move.z -= dl.z;
+      const run = grab.y > .6 ? RUN_SCALE : 1;   // floor and ledges: slower running
+      move.x -= dl.x*run; move.z -= dl.z*run;
       if (grab.y <= .6) move.y -= dl.y;
       else if (n && Math.abs(move.y) < .01) move.y *= .3;   // tiny floor overlap = tracking jitter, ignore most of it
       // strongest push on each axis, so two hands on the same surface do not double it
@@ -1071,7 +1075,24 @@ const me = makeAvatar(); me.g.visible = false;
 // Clip the reflection to the inside of the booth so a jump, a tall hat or a name tag never shows above the frame.
 renderer.localClippingEnabled = true;
 const mirrorClip = [new THREE.Plane(V(0,-1,0), 2.38), new THREE.Plane(V(-1,0,0), -9.02)];
+// Other players who stand at the mirror show up in it too (for everyone), not just you.
+function updateOthersInMirror(viewer, now){
+  const flip = (to, from) => to.set(2*MIRROR_X - from.x, from.y, from.z);
+  for (const a of net.others.values()){
+    const p = a.head.position, at = playing && p.x > MIRROR_X && p.x < MIRROR_X+2.4 && p.z > 11.6 && p.z < 14.4;
+    if (!at){ if (a.refl) a.refl.g.visible = false; continue; }
+    if (!a.refl) a.refl = makeAvatar();
+    const r = a.refl; r.g.visible = true;
+    const yawFlipped = -a.yaw;   // mirroring across an x-plane negates the facing angle
+    flip(r.head.position, p); r.head.rotation.y = yawFlipped;
+    r.body.position.copy(r.head.position); r.body.position.y -= .4; r.body.rotation.y = yawFlipped;
+    a.hs.forEach((h,i) => flip(r.hs[i].position, h.position));
+    dress(r, a.wear || {}, now, viewer);
+    r.g.traverse(o => { const m = o.material; if (m && m.clippingPlanes !== mirrorClip){ m.clippingPlanes = mirrorClip; m.needsUpdate = true; } });
+  }
+}
 function updateMirror(head, fwd, now){
+  updateOthersInMirror(head, now);
   me.g.visible = playing && head.x > MIRROR_X && head.x < MIRROR_X+2.4 && head.z > 11.6 && head.z < 14.4;
   if (!me.g.visible) return;
   const flip = (to, from) => to.set(2*MIRROR_X - from.x, from.y, from.z);
