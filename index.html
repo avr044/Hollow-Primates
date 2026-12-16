@@ -270,15 +270,18 @@ function readHands(){
     if (!h.side || !h.src) continue;
     if (h.src.hand && frame && space){
       // bare hands: use the palm joint so the solid hand sits where your palm is
-      const j = frame.getJointPose(h.src.hand.get('middle-finger-metacarpal') || h.src.hand.get('wrist'), space);
+      let j = null;
+      try { for (const name of ['middle-finger-metacarpal','wrist']){ const jt = h.src.hand.get(name); if (jt && (j = frame.getJointPose(jt, space))) break; } } catch(e) { j = null; }
       if (!j) continue;
       const t = j.transform;
       h.lpos.set(t.position.x, t.position.y, t.position.z);
       h.lquat.set(t.orientation.x, t.orientation.y, t.orientation.z, t.orientation.w);
-      const a = frame.getJointPose(h.src.hand.get('thumb-tip'), space), b = frame.getJointPose(h.src.hand.get('index-finger-tip'), space);
+      let a = null, b = null;
+      try { a = frame.getJointPose(h.src.hand.get('thumb-tip'), space); b = frame.getJointPose(h.src.hand.get('index-finger-tip'), space); } catch(e) {}
       if (a && b) h.pinch = Math.hypot(a.transform.position.x-b.transform.position.x, a.transform.position.y-b.transform.position.y, a.transform.position.z-b.transform.position.z) < .03;
       h.tracked = true;
     } else if (!h.src.hand){
+      if (h.grip.position.lengthSq() < 1e-9) continue;   // not tracked yet: it would sit on the floor and pin you
       h.lpos.copy(h.grip.position); h.lquat.copy(h.grip.quaternion);
       h.pinch = !!h.pad?.buttons?.[0]?.pressed;
       h.tracked = true;
@@ -1592,7 +1595,7 @@ renderer.setAnimationLoop(ms => {
   const now = ms/1000, dt = Math.min(.033, Math.max(.001, now - last)); last = now;
   const vr = renderer.xr.isPresenting;
   if (playing && needSpawn > 0){ if (headPose().ok && --needSpawn === 0) respawn(); } // wait for headset pose
-  else if (playing && scare <= 0){ vr ? moveVR(dt) : moveFlat(dt); }
+  else if (playing && scare <= 0){ try { vr ? moveVR(dt) : moveFlat(dt); } catch(e) { console.error(e); window.__moveErr = String(e); } }
 
   if (vr && !(playing && needSpawn <= 0 && scare <= 0)) readHands();
   const head = headPos();
@@ -1648,7 +1651,7 @@ renderer.setAnimationLoop(ms => {
   if (vr) touchMenu();
   $('modbtn').hidden = !playing || vr;
   $('jump').hidden = !playing || vr;
-  const status = 'Gold ' + save.gold + '   Crystals ' + bag + (validTag(save.tag) >= 0 ? '\nTag: ' + TAGS[save.tag][0] : '') + (voice.stream ? '\n' + (voice.muted ? 'MIC MUTED' : 'MIC ON') : '') + (messageTime > 0 ? '\n' + message : '');
+  const status = 'Gold ' + save.gold + '   Crystals ' + bag + (validTag(save.tag) >= 0 ? '\nTag: ' + TAGS[save.tag][0] : '') + (voice.stream ? '\n' + (voice.muted ? 'MIC MUTED' : 'MIC ON') : '') + (vr ? '\nHands: ' + hands.map(h => (h.side||'-') + (h.src?.hand ? ' (bare)' : '') + (h.tracked ? ' ok' : ' no')).join(', ') : '') + (window.__moveErr ? '\nERR ' + window.__moveErr : '') + (messageTime > 0 ? '\n' + message : '');
   $('hud').textContent = status;
   const left = hands.find(h => h.side === 'left');
   wrist.visible = vr && !!left;
