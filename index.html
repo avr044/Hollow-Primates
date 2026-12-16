@@ -55,7 +55,7 @@
     <div><input id="code" maxlength="12" placeholder="ROOM CODE" style="font:600 17px system-ui;padding:10px;width:150px;text-transform:uppercase"> <button id="join">Join room</button> <button id="mic">Turn mic on</button></div>
     <p id="net">Playing solo. Friends who type the same code join you.</p>
     <div><input id="staff" type="password" maxlength="20" placeholder="STAFF CODE" style="font:600 15px system-ui;padding:8px;width:150px"> <button id="staffgo">Enter</button> <span id="staffmsg">Owner only</span></div>
-    <p><b>VR:</b> push the floor, walls and crates with your hands. Right stick turns.<br><b>PC:</b> WASD, mouse, space. <b>Phone:</b> left side moves, right side looks.</p>
+    <p><b>VR (gorilla style):</b> push off the floor, walls and crates with your hands and swing your arms to run, climb and leap. Works with controllers or just your bare hands (hand tracking). Right stick turns; with bare hands pinch left/right to turn.<br><b>PC:</b> WASD, mouse, space. <b>Phone:</b> left side moves, right side looks.</p>
   </details>
 </div>
 
@@ -255,11 +255,36 @@ function makeHand(){
 }
 const hands = [0,1].map(i => {
   const grip = renderer.xr.getControllerGrip(i), h = {grip, mesh:makeHand(), anchor:null, normal:V(), side:null, pad:null};
-  grip.addEventListener('connected', e => { h.side = e.data.handedness; h.pad = e.data.gamepad; });
-  grip.addEventListener('disconnected', () => { h.side = null; h.pad = null; h.anchor = null; });
+  grip.addEventListener('connected', e => { h.side = e.data.handedness; h.pad = e.data.gamepad; h.src = e.data; h.lpos = h.lpos || V(); h.lquat = h.lquat || new THREE.Quaternion(); h.tracked = false; });
+  grip.addEventListener('disconnected', () => { h.side = null; h.pad = null; h.src = null; h.tracked = false; h.anchor = null; });
   rig.add(grip); return h;
 });
 const wrist = sign('', .24, .13); scene.add(wrist);
+
+// Reads where a hand is, in play-space. Works with controllers AND with bare hand tracking (no controllers).
+// Call once per frame before anything uses h.lpos / h.lquat / h.pinch.
+function readHands(){
+  const frame = renderer.xr.isPresenting ? renderer.xr.getFrame() : null, space = frame && renderer.xr.getReferenceSpace();
+  for (const h of hands){
+    h.tracked = false; h.pinch = false;
+    if (!h.side || !h.src) continue;
+    if (h.src.hand && frame && space){
+      // bare hands: use the palm joint so the solid hand sits where your palm is
+      const j = frame.getJointPose(h.src.hand.get('middle-finger-metacarpal') || h.src.hand.get('wrist'), space);
+      if (!j) continue;
+      const t = j.transform;
+      h.lpos.set(t.position.x, t.position.y, t.position.z);
+      h.lquat.set(t.orientation.x, t.orientation.y, t.orientation.z, t.orientation.w);
+      const a = frame.getJointPose(h.src.hand.get('thumb-tip'), space), b = frame.getJointPose(h.src.hand.get('index-finger-tip'), space);
+      if (a && b) h.pinch = Math.hypot(a.transform.position.x-b.transform.position.x, a.transform.position.y-b.transform.position.y, a.transform.position.z-b.transform.position.z) < .03;
+      h.tracked = true;
+    } else if (!h.src.hand){
+      h.lpos.copy(h.grip.position); h.lquat.copy(h.grip.quaternion);
+      h.pinch = !!h.pad?.buttons?.[0]?.pressed;
+      h.tracked = true;
+    }
+  }
+}
 
 // ---------- collision ----------
 // Pushes a sphere out of every box. Returns the last surface normal, or null.
@@ -679,20 +704,23 @@ function bodyCollide(){
 }
 
 function moveVR(dt){
-  // Gorilla Tag style: hands are solid. When a hand goes into a surface it is blocked and your whole body is pushed the other way,
-  // so you shove off the floor and walls, swing, and carry that speed into the air. Gravity always pulls on you.
+  // Gorilla Tag movement: your hands are solid balls. Push a hand into the floor, a wall or a crate and it stays put while your
+  // whole body is shoved the other way. Swing your arms to run, climb, swing off walls, and let go to fly with the speed you built.
+  // Works with controllers or with bare hand tracking. Gravity always pulls on you.
+  readHands();
   const push = V(); let count = 0;
   for (const h of hands){
-    if (!h.side){ continue; }
-    const want = localToWorld(h.grip.position), p = want.clone();
+    if (!h.tracked){ h.anchor = null; continue; }
+    const want = localToWorld(h.lpos), p = want.clone();
     const n = pushOut(p, .085);
     const d = p.clone().sub(want);
     if (n && d.lengthSq() > 1e-8){
       if (!h.anchor){ beep(90,.07,'square',.05); h.pad?.hapticActuators?.[0]?.pulse(.4,30); }
       h.anchor = p; h.normal.copy(n); count++;
-      // Floor contact should help you move, but tiny hand/floor overlaps must not launch the whole player.
-      if (n.y > .6) d.y *= .12;
-      for (const k of ['x','y','z']) if (Math.abs(d[k]) > Math.abs(push[k])) push[k] = d[k];   // strongest push on each axis, so two hands do not double it
+      // Only tiny floor overlaps are softened (tracking jitter); a real shove down launches you.
+      if (n.y > .6 && Math.abs(d.y) < .01) d.y *= .3;
+      // strongest push on each axis, so two hands on the same surface do not double it
+      for (const k of ['x','y','z']) if (Math.abs(d[k]) > Math.abs(push[k])) push[k] = d[k];
     } else h.anchor = null;
   }
   if (!mods.fly) vel.y -= (mods.lowGravity ? 3 : 9.8)*dt;
@@ -702,25 +730,30 @@ function moveVR(dt){
     history.push(push.clone().divideScalar(dt));
     if (history.length > 4) history.shift();
     const v = V(); history.forEach(x => v.add(x)); v.divideScalar(history.length);
-    vel.copy(v.multiplyScalar(mods.speed ? 1.6 : 1.15)).clampLength(0, mods.speed ? 12 : 7.5);
-    // Keep ordinary floor shoves from creating repeated upward hops.
-    vel.y = Math.min(vel.y, mods.speed ? 3.2 : 2.2);
+    vel.copy(v.multiplyScalar(mods.speed ? 1.7 : 1.3)).clampLength(0, mods.speed ? 16 : 10);
+    // push off the floor hard enough and you hop, but a plain step will not rocket you
+    vel.y = Math.min(vel.y, mods.speed ? 7 : 5);
   } else {
     history.length = 0;
   }
   rig.position.addScaledVector(vel, dt);
-  // fly: hold the right trigger and look where you want to go
+  // fly: hold the right trigger (or pinch with your right hand) and look where you want to go
   if (mods.fly && !count){
-    const go = hands.find(h => h.side === 'right')?.pad?.buttons?.[0]?.pressed;
+    const go = hands.find(h => h.side === 'right')?.pinch;
     vel.set(0,0,0);
     if (go) vel.set(0,0,-1).applyQuaternion(headPose().quat).applyAxisAngle(UP, rig.rotation.y).multiplyScalar(mods.speed ? 10 : 5);
     history.length = 0;
   }
   grounded = false;
   bodyCollide();
-  if (grounded && !count){ vel.x *= Math.max(0,1-6*dt); vel.z *= Math.max(0,1-6*dt); }
+  // only skid to a stop when standing; keep your speed while hands are on a wall or you are mid-air
+  if (grounded && !count){ vel.x *= Math.max(0,1-4*dt); vel.z *= Math.max(0,1-4*dt); }
 
-  const stick = hands.find(h => h.side === 'right')?.pad?.axes?.[2] || 0;
+  // turning: right stick on controllers; with bare hands, pinch with your left hand to turn left, or your right hand to turn right
+  let stick = hands.find(h => h.side === 'right')?.pad?.axes?.[2] || 0;
+  const l = hands.find(h => h.side === 'left'), r = hands.find(h => h.side === 'right');
+  if (!stick && l?.src?.hand && l.pinch && !(r?.pinch)) stick = -1;
+  if (!stick && r?.src?.hand && r.pinch && !mods.fly) stick = 1;
   if (Math.abs(stick) > .7 && turnReady){
     const a = -Math.sign(stick)*Math.PI/6, h = headPos();
     rig.position.sub(h).applyAxisAngle(UP,a).add(h); rig.rotation.y += a; turnReady = false;
@@ -1545,7 +1578,7 @@ $('flat').onclick = () => { startAudio(); playing = true; $('menu').hidden = tru
   b.onclick = async () => {
     try {
       startAudio();
-      const session = await navigator.xr.requestSession('immersive-vr', {requiredFeatures:['local-floor']});
+      const session = await navigator.xr.requestSession('immersive-vr', {requiredFeatures:['local-floor'], optionalFeatures:['hand-tracking']});
       session.addEventListener('end', () => { playing = false; $('menu').style.display = 'flex'; });
       await renderer.xr.setSession(session);
       $('menu').style.display = 'none'; playing = true; needSpawn = 3;
@@ -1561,14 +1594,15 @@ renderer.setAnimationLoop(ms => {
   if (playing && needSpawn > 0){ if (headPose().ok && --needSpawn === 0) respawn(); } // wait for headset pose
   else if (playing && scare <= 0){ vr ? moveVR(dt) : moveFlat(dt); }
 
+  if (vr && !(playing && needSpawn <= 0 && scare <= 0)) readHands();
   const head = headPos();
   const fwd = V(0,0,-1).applyQuaternion(headPose().quat).applyAxisAngle(UP, rig.rotation.y);
   const right = V(-fwd.z,0,fwd.x).normalize();
   hands.forEach((h,i) => {
     h.mesh.visible = playing;
-    if (vr && h.side){
-      h.mesh.position.copy(h.anchor || localToWorld(h.grip.position));
-      h.mesh.quaternion.setFromAxisAngle(UP, rig.rotation.y).multiply(h.grip.quaternion);
+    if (vr && h.side && h.tracked){
+      h.mesh.position.copy(h.anchor || localToWorld(h.lpos));
+      h.mesh.quaternion.setFromAxisAngle(UP, rig.rotation.y).multiply(h.lquat);
     } else {
       h.mesh.position.copy(head).addScaledVector(fwd,.55).addScaledVector(right, i ? .28 : -.28); h.mesh.position.y -= .28;
       h.mesh.rotation.set(pitch, yaw, 0, 'YXZ');
