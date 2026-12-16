@@ -748,7 +748,9 @@ function bodyCollide(){
 
 // How much of your arm swing turns into running speed when your hands push off the floor (1 = full speed, lower = slower).
 // Climbing walls and ceilings is not affected.
-const RUN_SCALE = .55;
+const RUN_SCALE = .4;
+const VR_SPEED = {mult:.9, max:6, up:4.5, fly:4};        // normal
+const VR_SUPER = {mult:1.2, max:8.5, up:5.5, fly:6.5};  // super speed on, still much slower than before
 function moveVR(dt){
   // Gorilla Tag movement: your hands are solid balls. Push a hand into the floor, a wall or a crate and it stays put while your
   // whole body is shoved the other way. Swing your arms to run, climb, swing off walls, and let go to fly with the speed you built.
@@ -785,9 +787,10 @@ function moveVR(dt){
     history.push(push.clone().divideScalar(dt));
     if (history.length > 4) history.shift();
     const v = V(); history.forEach(x => v.add(x)); v.divideScalar(history.length);
-    vel.copy(v.multiplyScalar(mods.speed ? 1.7 : 1.3)).clampLength(0, mods.speed ? 16 : 10);
+    const sp = mods.speed ? VR_SUPER : VR_SPEED;
+    vel.copy(v.multiplyScalar(sp.mult)).clampLength(0, sp.max);
     // push off the floor hard enough and you hop, but a plain step will not rocket you
-    vel.y = Math.min(vel.y, mods.speed ? 7 : 5);
+    vel.y = Math.min(vel.y, sp.up);
   } else {
     history.length = 0;
   }
@@ -796,7 +799,7 @@ function moveVR(dt){
   if (mods.fly && !count){
     const go = hands.find(h => h.side === 'right')?.pinch;
     vel.set(0,0,0);
-    if (go) vel.set(0,0,-1).applyQuaternion(headPose().quat).applyAxisAngle(UP, rig.rotation.y).multiplyScalar(mods.speed ? 10 : 5);
+    if (go) vel.set(0,0,-1).applyQuaternion(headPose().quat).applyAxisAngle(UP, rig.rotation.y).multiplyScalar(mods.speed ? VR_SUPER.fly : VR_SPEED.fly);
     history.length = 0;
   }
   grounded = false;
@@ -1075,18 +1078,22 @@ const me = makeAvatar(); me.g.visible = false;
 // Clip the reflection to the inside of the booth so a jump, a tall hat or a name tag never shows above the frame.
 renderer.localClippingEnabled = true;
 const mirrorClip = [new THREE.Plane(V(0,-1,0), 2.38), new THREE.Plane(V(-1,0,0), -9.02)];
-// Other players who stand at the mirror show up in it too (for everyone), not just you.
+// Other players in front of the mirror show up in it too (for everyone), not just you.
+// Anyone within about 12m in front of the glass is reflected; far-away players are squeezed so they still fit inside the booth.
+const _rp = V();
 function updateOthersInMirror(viewer, now){
-  const flip = (to, from) => to.set(2*MIRROR_X - from.x, from.y, from.z);
   for (const a of net.others.values()){
-    const p = a.head.position, at = playing && p.x > MIRROR_X && p.x < MIRROR_X+2.4 && p.z > 11.6 && p.z < 14.4;
+    const p = a.head.position, d = p.x - MIRROR_X;
+    const at = playing && d > 0 && d < 12 && Math.abs(p.z - 13) < 6;
     if (!at){ if (a.refl) a.refl.g.visible = false; continue; }
     if (!a.refl) a.refl = makeAvatar();
     const r = a.refl; r.g.visible = true;
+    const depth = d <= 1.6 ? d : 1.6 + .7*(1 - Math.exp(-(d-1.6)/4));   // keep it inside the booth
+    _rp.set(MIRROR_X - depth, p.y, Math.max(11.8, Math.min(14.2, p.z)));
     const yawFlipped = -a.yaw;   // mirroring across an x-plane negates the facing angle
-    flip(r.head.position, p); r.head.rotation.y = yawFlipped;
-    r.body.position.copy(r.head.position); r.body.position.y -= .4; r.body.rotation.y = yawFlipped;
-    a.hs.forEach((h,i) => flip(r.hs[i].position, h.position));
+    r.head.position.copy(_rp); r.head.rotation.y = yawFlipped;
+    r.body.position.copy(_rp); r.body.position.y -= .4; r.body.rotation.y = yawFlipped;
+    a.hs.forEach((h,k) => r.hs[k].position.set(_rp.x - (h.position.x - p.x), _rp.y + (h.position.y - p.y), _rp.z + (h.position.z - p.z)));
     dress(r, a.wear || {}, now, viewer);
     r.g.traverse(o => { const m = o.material; if (m && m.clippingPlanes !== mirrorClip){ m.clippingPlanes = mirrorClip; m.needsUpdate = true; } });
   }
