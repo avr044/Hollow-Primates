@@ -122,7 +122,8 @@ const GZ = 9;   // z of the lobby wall / gate: the lobby is everything south of 
 const EXT = 10;   // how far the lobby's back wall was moved back
 box(0,-1.5,0, 40,3,40,'floor'); box(0,-1.5,20+EXT/2, 40,3,EXT,'floor');
 box(-14.5,3,-20.5, 23,6,1,'wall'); box(14.5,3,-20.5, 23,6,1,'wall'); box(0,3,20.5+EXT, 42,6,1,'wall');
-box(-20.5,3,0, 1,6,40,'wall'); box(20.5,3,0, 1,6,40,'wall'); box(-20.5,3,20+EXT/2, 1,6,EXT,'wall'); box(20.5,3,20+EXT/2, 1,6,EXT,'wall');
+box(-20.5,3,-12.75, 1,6,14.5,'wall'); box(-20.5,3,9.75, 1,6,20.5,'wall'); box(-20.5,5.25,-3, 1,1.5,5,'wall');   // west wall + doorway to the Crystal Caverns
+box(20.5,3,-12.75, 1,6,14.5,'wall'); box(20.5,3,9.75, 1,6,20.5,'wall'); box(20.5,5.25,-3, 1,1.5,5,'wall');      // east wall + doorway to the Ember Mines box(-20.5,3,20+EXT/2, 1,6,EXT,'wall'); box(20.5,3,20+EXT/2, 1,6,EXT,'wall');
 // lobby wall with doorway at z = GZ (everything south of it is the safe zone, see SAFE_Z)
 box(-11.5,2.5,GZ, 17,5,.8,'wall'); box(11.5,2.5,GZ, 17,5,.8,'wall');
 // corridors and rooms
@@ -223,6 +224,46 @@ const capMat = new THREE.MeshBasicMaterial({color:0x48ffb0});
   const cap = new THREE.Mesh(new THREE.SphereGeometry(.35,12,8), capMat); cap.scale.y = .45; cap.position.set(x,.55,z);
   scene.add(stem, cap);
 });
+
+// ---------- new areas: CRYSTAL CAVERNS (west, area 3) and EMBER MINES (east, area 4) ----------
+// Both open off the facility (area 1) through a doorway at z -5.5 to -0.5. Crystals out here use the richer odds table (see ODDS).
+tex.caveFloor  = speckle('#2b2540', ['#3a3158','#1e1a2e','#4a3f78']);
+tex.caveWall   = speckle('#3a3156', ['#2b2442','#4d4274','#241d38']);
+tex.emberFloor = speckle('#2a1a16', ['#3a2018','#1c110e','#5a2a12']);
+tex.emberWall  = speckle('#4a2418', ['#341810','#6a321c','#2a120a']);
+const NEW_SPOTS = [];
+function buildArea(s, o){
+  const X = x => s*x;
+  box(X(45.25),-1.5,-5.5, 51.5,3,29, o.floor);
+  box(X(46),3,-20.5, 52,6,1, o.wall); box(X(71.5),3,-5.5, 1,6,31, o.wall); box(X(46),3,9, 52,6,.8, o.wall);
+  // rock columns
+  [[28,-14],[34,2],[42,-8],[50,-15],[48,3],[58,-3],[63,-14],[66,4]].forEach(([x,z]) => box(X(x),2.5,z, 1.8,5,1.8, o.wall));
+  // two sets of rock stairs up to high platforms, each with a crystal on top
+  [[37,-12,.9],[39,-13.5,1.8],[41,-15,2.7]].forEach(([x,z,h]) => box(X(x),h/2,z, 1.8,h,1.8, o.wall));
+  box(X(44),2.55,-16.2, 5,.3,4, o.plat);
+  [[58,2,.9],[60,.5,1.8],[62,-1,2.7]].forEach(([x,z,h]) => box(X(x),h/2,z, 1.8,h,1.8, o.wall));
+  box(X(64.5),2.55,-1.5, 4,.3,4, o.plat);
+  // decoration: spires along the walls and glowing pools (nothing here is collectible or harmful)
+  const spire = new THREE.MeshLambertMaterial({color:o.spire});
+  [[24,-19],[31,-19],[39,-19.2],[49,-19],[57,-19],[65,-19],[70,-12],[70,0],[24,8],[33,8],[47,8],[60,8],[69,8]].forEach(([x,z],i) => {
+    const h = 1.2 + (i%4)*.45, m = new THREE.Mesh(new THREE.ConeGeometry(.4,h,5), spire);
+    m.position.set(X(x),h/2,z); m.rotation.z = Math.sin(x*z)*.12; scene.add(m);
+  });
+  const poolMat = new THREE.MeshBasicMaterial({color:o.pool, transparent:true, opacity:.55, depthWrite:false});
+  [[30,-8],[40,6],[50,-5],[61,-10],[67,2]].forEach(([x,z]) => {
+    const m = new THREE.Mesh(new THREE.CircleGeometry(1.6,24), poolMat); m.rotation.x = -Math.PI/2; m.position.set(X(x),.03,z); scene.add(m);
+  });
+  light(X(34),4,-6, o.l1, 1, 26); light(X(58),4,-4, o.l2, 1, 26);
+  // doorway trim and signs (one facing each way)
+  glowBar(X(19.93),4.42,-3, .07,.07,5, o.trim);
+  const inner = sign(o.name + '\nAREA ' + o.num + '  -  RARE CRYSTALS', 4, 1.1, 'wood'); inner.position.set(X(19.9),5.25,-3); inner.rotation.y = -s*Math.PI/2; scene.add(inner);
+  const outer = sign('BACK TO AREA 1\nTHE FACILITY', 3.4, 1.1, 'wood'); outer.position.set(X(21.05),5.25,-3); outer.rotation.y = s*Math.PI/2; scene.add(outer);
+  // crystal spots: ground crystals plus one on each high platform
+  [[26,-16],[27,5],[36,-4],[45,-3],[53,-9],[55,6],[69,-17],[69,7],[60,-8]].forEach(([x,z]) => NEW_SPOTS.push([X(x),z,.5]));
+  NEW_SPOTS.push([X(44),-16.2,3.2], [X(65),-1.5,3.2]);
+}
+buildArea(-1, {name:'CRYSTAL CAVERNS', num:3, floor:'caveFloor', wall:'caveWall', plat:'metal', l1:0xa05aff, l2:0x2affc0, trim:0xb06aff, spire:0x5a4a9a, pool:0x6affd8});
+buildArea( 1, {name:'EMBER MINES',     num:4, floor:'emberFloor', wall:'emberWall', plat:'crate', l1:0xff6a1a, l2:0xff3a1a, trim:0xff8a2a, spire:0x7a3a22, pool:0xff5a14});
 
 // ---------- staff vent (owner only) ----------
 // Walls and roof are thick so fast movement cannot slip through.
@@ -357,14 +398,38 @@ function startAudio(){
 
 // ---------- crystals, sell machine, shop ----------
 const SPOTS = [[-2,3,2.2],[4,-3,2.6],[-12,3,1.8],[15,0,2.9],[-17,-14,2.6],[17,8,3.4],[0,-3,3.2],[0,-16,1.5],[-10,-18,.5],[10,-18,.5],[-18,5,.5],[18,-10,.5],[0,-9,.5],[-5,-1,.5],[5,2,.5],[16,-14,2.4],[-22,-30,.5],[22,-33,.5],[3,-40,3.4],[14,-46,3.2],[-15,-62,3],[0,-58,.5],[23,-67,.5],[-23,-48,.5],[17,-17,6.2],[-12,-47,3.6],[-8.5,22,6.9]];
-const crystalMat = new THREE.MeshLambertMaterial({color:0x66f6ff, emissive:0x1aa8c0});
+SPOTS.push(...NEW_SPOTS);   // crystals in the Crystal Caverns and Ember Mines
+// Crystal types: 'value' is how many crystals it adds to your bag (each sells for 10 gold).
+const CRYSTAL_TYPES = [
+  {name:'Blue',    value:1,  color:0x66f6ff, emissive:0x1aa8c0, size:1},
+  {name:'Green',   value:3,  color:0x5dff7a, emissive:0x138a2c, size:1.15},
+  {name:'Purple',  value:8,  color:0xb86bff, emissive:0x5a1ab0, size:1.3},
+  {name:'Gold',    value:20, color:0xffd23a, emissive:0xb07a00, size:1.5},
+  {name:'Rainbow', value:60, color:0xffffff, emissive:0x888888, size:1.8, rainbow:true}
+];
+// Spawn chance in percent, in the same order as CRYSTAL_TYPES. Each crystal rolls again every time it respawns.
+const ODDS = {normal:[63.4,25,10,1.5,.1], rich:[46,32,18,3.8,.2]};   // rich = the Crystal Caverns and Ember Mines
+function rollType(rich){
+  const w = rich ? ODDS.rich : ODDS.normal; let r = Math.random()*100;
+  for (let i=0;i<w.length;i++){ if ((r -= w[i]) < 0) return i; }
+  return 0;
+}
+const crystalGeo = new THREE.OctahedronGeometry(.18);
+function setCrystalType(c, i){
+  const t = CRYSTAL_TYPES[i]; c.type = i;
+  c.m.material.color.setHex(t.color); c.m.material.emissive.setHex(t.emissive);
+  c.m.scale.set(t.size, t.size*1.6, t.size);
+}
 const crystals = SPOTS.map(([x,z,y]) => {
-  const m = new THREE.Mesh(new THREE.OctahedronGeometry(.18), crystalMat);
-  m.scale.y = 1.6; m.position.set(x,y,z); scene.add(m); return {m, back:0};
+  const m = new THREE.Mesh(crystalGeo, new THREE.MeshLambertMaterial({color:0x66f6ff, emissive:0x1aa8c0}));
+  m.position.set(x,y,z); scene.add(m);
+  const c = {m, back:0, rich:Math.abs(x) > 21};
+  setCrystalType(c, rollType(c.rich)); return c;
 });
 let bag = 0;
 const machine = box(-8,.7,17+EXT, 1.4,1.4,1,'metal');
 const sellSign = sign('TOUCH TO SELL\n10 gold each', 1.4, .5, 'wood'); sellSign.position.set(-8,1.9,17+EXT); sellSign.rotation.y = Math.PI; scene.add(sellSign);
+const oddsSign = sign('CRYSTAL ODDS (areas 3 & 4)\n' + CRYSTAL_TYPES.map((t,i) => t.name + ' x' + t.value + ':  ' + ODDS.normal[i] + '%  (' + ODDS.rich[i] + '%)').join('\n'), 3.2, 1.9, 'wood'); oddsSign.position.set(-8,3.5,17+EXT); oddsSign.rotation.y = Math.PI; scene.add(oddsSign);
 const button = new THREE.Mesh(new THREE.SphereGeometry(.22,16,12), new THREE.MeshBasicMaterial({color:0x3aff7a}));
 button.position.set(-8,1,16.45+EXT); scene.add(button);
 // Pickups (tags, skins, hats) are floating gems that spin and bob up and down.
@@ -396,8 +461,10 @@ function interact(points, now, dt){
   for (const c of crystals){
     if (c.m.visible){
       c.m.rotation.y += dt*1.5;
-      if (near(c.m.position, .45)){ c.m.visible = false; c.back = now + 45; bag++; broadcast({t:'pick', i:crystals.indexOf(c)}); beep(880,.25,'triangle',.15,1760); say('Crystal collected'); }
-    } else if (now > c.back) c.m.visible = true;
+      const t = CRYSTAL_TYPES[c.type];
+      if (t.rainbow){ const col = c.m.material.color.setHSL((now*.5)%1,.9,.6); c.m.material.emissive.copy(col).multiplyScalar(.5); }
+      if (near(c.m.position, .45)){ c.m.visible = false; c.back = now + 45; bag += t.value; broadcast({t:'pick', i:crystals.indexOf(c)}); beep(880+c.type*140,.25+c.type*.05,'triangle',.15,1760+c.type*280); say(t.name + ' crystal  +' + t.value); }
+    } else if (now > c.back){ setCrystalType(c, rollType(c.rich)); c.m.visible = true; }
   }
   const atMachine = near(button.position, .6);
   if (atMachine && !selling){
@@ -472,6 +539,37 @@ creature([14,-40], 2.5, add => {
   const bits = [0,1,2,3,4].map(() => add(ball(.07), 0x5aa8ff, 0,0,0, true));
   return t => bits.forEach((b,i) => b.position.set(Math.cos(t*3+i*1.26)*.55, Math.sin(t*4+i)*.2, Math.sin(t*3+i*1.26)*.55));
 }, {reach:.8, radius:.35, eyeY:1.4, sight:60, aggro:12, fly:true});
+// New area monsters. Crystal Caverns (west): a fast crawler and a slow crystal golem. Ember Mines (east): a flying ember imp and a magma brute.
+creature([-40,-10], 3.1, add => {
+  const b = add(ball(.45), 0x2a1e44, 0,.5,0); b.scale.set(1.2,.8,1.5);
+  add(ball(.28), 0x1c1330, 0,.55,.7);
+  for (const x of [-.1,.1]) add(ball(.06), 0xc86bff, x,.62,.95, true);
+  const legs = [];
+  for (const side of [-1,1]) for (let i=0;i<3;i++){ const l = add(cube(.7,.07,.07), 0x1c1330, side*.6,.3,-.4+i*.4); l.rotation.z = -side*.5; legs.push(l); }
+  return (t, fast) => legs.forEach((l,i) => l.rotation.y = Math.sin(t*(fast ? 20 : 8) + i*1.5)*.35);
+}, {area:[-70,-22,-19,8], reach:.9, radius:.55, eyeY:.8, sight:60, aggro:11, fly:false});
+creature([-60,-8], 1.8, add => {
+  add(cube(1.3,1.6,.9), 0x4a3f78, 0,2.1,0); add(cube(.6,.5,.5), 0x3a3158, 0,3.1,.1);
+  for (const x of [-.16,.16]) add(ball(.07), 0x5affff, x,3.15,.38, true);
+  for (const x of [-.45,0,.45]) add(cube(.14,.9,.14), 0xb06aff, x,3.0,-.5, true).rotation.z = -x*.8;
+  const arms = [add(cube(.3,1.9,.3), 0x3a3158, -.9,1.7,0), add(cube(.3,1.9,.3), 0x3a3158, .9,1.7,0)];
+  const legs = [add(cube(.4,1.4,.4), 0x3a3158, -.35,.7,0), add(cube(.4,1.4,.4), 0x3a3158, .35,.7,0)];
+  return (t, fast) => { const w = Math.sin(t*(fast ? 6 : 3))*.45; arms[0].rotation.x = w; arms[1].rotation.x = -w; legs[0].rotation.x = -w*.6; legs[1].rotation.x = w*.6; };
+}, {area:[-70,-22,-19,8], reach:1.3, radius:.8, eyeY:3.1, sight:60, aggro:9, fly:false});
+creature([40,-4], 2.7, add => {
+  add(ball(.3), 0xff7a1a, 0,0,0, true);
+  for (const x of [-.1,.1]) add(ball(.05), 0x200800, x,.05,.26, true);
+  const bits = [0,1,2,3,4,5].map(() => add(ball(.07), 0xff3a10, 0,0,0, true));
+  return t => bits.forEach((b,i) => b.position.set(Math.cos(t*3.4+i*1.05)*.6, Math.sin(t*4+i)*.25, Math.sin(t*3.4+i*1.05)*.6));
+}, {area:[22,70,-19,8], reach:.8, radius:.35, eyeY:1.4, sight:60, aggro:12, fly:true});
+creature([60,-10], 2.0, add => {
+  add(cube(1.4,1.6,.9), 0x5a1a0c, 0,2.1,0); add(cube(.65,.5,.5), 0x3a1008, 0,3.1,.1);
+  for (const x of [-.16,.16]) add(ball(.07), 0xffb020, x,3.15,.38, true);
+  for (const x of [-.4,0,.4]) add(cube(.1,1.0,.04), 0xff6a14, x,2.1,.46, true);
+  const arms = [add(cube(.32,1.9,.32), 0x3a1008, -.95,1.7,0), add(cube(.32,1.9,.32), 0x3a1008, .95,1.7,0)];
+  const legs = [add(cube(.42,1.4,.42), 0x3a1008, -.38,.7,0), add(cube(.42,1.4,.42), 0x3a1008, .38,.7,0)];
+  return (t, fast) => { const w = Math.sin(t*(fast ? 6 : 3))*.45; arms[0].rotation.x = w; arms[1].rotation.x = -w; legs[0].rotation.x = -w*.6; legs[1].rotation.x = w*.6; };
+}, {area:[22,70,-19,8], reach:1.3, radius:.8, eyeY:3.1, sight:60, aggro:9, fly:false});
 // ---------- safe zone + chase radius ----------
 // The safe zone is the whole lobby: anywhere with z >= SAFE_Z (the lobby wall) is safe.
 const SAFE_Z = GZ;
