@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Hollow Primate</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400..700&display=swap" rel="stylesheet">
 <style>
   html,body{margin:0;height:100%;overflow:hidden;background:#05070a;color:#e8f4ee;font:15px system-ui,sans-serif;touch-action:none}
   canvas{display:block}
@@ -2041,6 +2042,174 @@ $('flat').onclick = () => {
     }
   }
 })();
+
+// ---------- cookie clicker wall ----------
+// Behind the spawn point, on the lobby's back wall. Touch the cookie / buttons with your hands in VR, or click / tap them on screen.
+{
+  const S = 1024/775, W = 1024, H = Math.round(722*S);          // layout below is written in screenshot units, S scales it to the canvas
+  const X = x => (x-125)*S, Y = y => (y-118)*S, Z = n => n*S;
+  save.cc = Object.assign({cookies:0, mult:1, prestige:0, auto:0}, save.cc || {});
+  const st = save.cc;
+  let page = 0, squish = 0, dirty = true, saveDirty = false, acc = 0, lastSave = 0, wait = 0;
+  const hot = [], held = [null, null];
+
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  const map = new THREE.CanvasTexture(c); map.anisotropy = maxAniso;
+
+  // The cookie is painted once and reused.
+  const cookie = document.createElement('canvas'); cookie.width = cookie.height = 360;
+  {
+    const k = cookie.getContext('2d'); let sd = 77; const rnd = () => (sd = (sd*1664525 + 1013904223) >>> 0) / 4294967296;
+    const R = 170, o = 180, q = R/150;
+    const gr = k.createRadialGradient(o-20,o-20,20,o,o,R);
+    gr.addColorStop(0,'#ecc995'); gr.addColorStop(.65,'#d8aa72'); gr.addColorStop(1,'#a8743c');
+    k.beginPath();
+    for (let i=0;i<=72;i++){ const a = i/72*6.2832, r = R*(.975 + rnd()*.025); k[i?'lineTo':'moveTo'](o+Math.cos(a)*r, o+Math.sin(a)*r); }
+    k.fillStyle = gr; k.fill();
+    k.save(); k.clip();
+    for (let i=0;i<2200;i++){ k.fillStyle = rnd() < .5 ? 'rgba(255,242,215,.4)' : 'rgba(110,70,30,.28)'; k.fillRect(rnd()*360, rnd()*360, 2+rnd()*2, 2); }
+    k.strokeStyle = 'rgba(88,52,22,.6)'; k.lineWidth = 1.6;
+    for (let i=0;i<16;i++){
+      let a = rnd()*6.2832, r = R*(.55 + rnd()*.4), x = o+Math.cos(a)*r, y = o+Math.sin(a)*r;
+      k.beginPath(); k.moveTo(x,y);
+      for (let j=0;j<5;j++){ a += (rnd()-.5)*1.4 + 3.14*(j===0 ? .5 : 0); x += Math.cos(a)*(10+rnd()*14); y += Math.sin(a)*(10+rnd()*14); k.lineTo(x,y); }
+      k.stroke();
+    }
+    k.restore();
+    // chocolate chunks: [dx, dy, width, height] measured from the cookie centre in screenshot units
+    [[-29,-108,62,36],[-27,-31,76,66],[80,-50,46,46],[80,29,38,38],[-54,49,32,30],[-39,76,66,36],[32,79,52,46]].forEach(([dx,dy,w,h]) => {
+      const cx = o+dx*q, cy = o+dy*q, pts = [];
+      for (let i=0;i<8;i++){ const a = i/8*6.2832; pts.push([cx+Math.cos(a)*w*q*.5*(.8+rnd()*.35), cy+Math.sin(a)*h*q*.5*(.8+rnd()*.35)]); }
+      const poly = (ox,oy,col) => { k.beginPath(); pts.forEach(([x,y],i) => k[i?'lineTo':'moveTo'](x+ox,y+oy)); k.closePath(); k.fillStyle = col; k.fill(); };
+      poly(2,3,'rgba(60,35,20,.5)'); poly(0,0,'#5a3a44'); poly(-2,-3,'#6f4a55');
+      k.fillStyle = '#4a2f38'; k.beginPath(); k.ellipse(cx+w*q*.08, cy+h*q*.12, w*q*.28, h*q*.22, 0, 0, 6.2832); k.fill();
+    });
+  }
+
+  const FONT = z => '700 ' + Z(z) + 'px "Pixelify Sans","Courier New",monospace';
+  function cream(x,y,w,h,txt,size,fill='#fcdcab',col='#1c1409'){
+    g.fillStyle = fill; g.fillRect(X(x),Y(y),Z(w),Z(h));
+    g.fillStyle = col; g.font = FONT(size); g.textAlign = 'center'; g.textBaseline = 'middle';
+    const L = String(txt).split('\n');
+    L.forEach((l,i) => g.fillText(l, X(x+w/2), Y(y+h/2) + (i-(L.length-1)/2)*Z(size*1.18) + Z(size*.05), Z(w*.92)));
+  }
+  function buyBtn(id,x,y,w,h,fill,act){
+    cream(x,y,w,h,'Buy',20,fill,'#f4f4f7');
+    hot.push({id, x:X(x)-10, y:Y(y)-10, w:Z(w)+20, h:Z(h)+20, act});
+  }
+
+  const per = () => st.mult * (1 + st.prestige);
+  const changed = () => { dirty = saveDirty = true; };
+  const good = t => { say(t); beep(660,.2,'triangle',.1,990); changed(); };
+  const bad = t => { say(t); beep(200,.15,'sawtooth',.06); };
+  const withCookies = (cost, fn, t) => () => { if (st.cookies < cost) return bad('Need ' + (cost-st.cookies) + ' more cookies'); st.cookies -= cost; fn(); good(t); };
+  const withMults = (cost, n) => () => { if (st.mult - cost < 1) return bad('Need ' + (cost+1-st.mult) + ' more multipliers'); st.mult -= cost; st.prestige += n; good('+' + n + ' prestige'); };
+  const clickCookie = () => { if (wait > 0) return; wait = .07; st.cookies += per(); squish = 1; changed(); beep(300+Math.random()*90,.05,'square',.05); };
+
+  const SHOP1 = [   // label, price text, label y, buy y, price x, price w, buy x, action
+    ['+1 multiplier',   '25 Cookies',    285,318, 701,169, 661, withCookies(25,   () => st.mult += 1,   '+1 multiplier')],
+    ['+5 multipliers',  '100 Cookies',   355,389, 701,169, 661, withCookies(100,  () => st.mult += 5,   '+5 multipliers')],
+    ['+25 multipliers', '500 Cookies',   426,461, 701,169, 661, withCookies(500,  () => st.mult += 25,  '+25 multipliers')],
+    ['+100 multipliers','1500 Cookies',  499,535, 707,173, 661, withCookies(1500, () => st.mult += 100, '+100 multipliers')],
+    ['+1 Auto Clickers','1000 Cookies',  620,656, 710,175, 668, withCookies(1000, () => st.auto += 1,   '+1 auto clicker')],
+    ['+10 Auto Clickers','10000 Cookies',697,737, 710,175, 668, withCookies(10000,() => st.auto += 10,  '+10 auto clickers')]
+  ];
+  const SHOP2 = [
+    ['+1 prestige',   '1125 Multipliers', 285,318, withMults(1125, 1)],
+    ['+5 prestiges',  '4500 Multipliers', 355,389, withMults(4500, 5)],
+    ['+25 prestiges', '20K multipliers',  426,461, withMults(20000, 25)],
+    ['+100 prestiges','90K multipliers',  499,535, withMults(90000, 100)]
+  ];
+
+  function draw(){
+    dirty = false; hot.length = 0;
+    g.fillStyle = '#c4955a'; g.fillRect(0,0,W,H);
+    cream(232,197,230,86,(save.name || 'Player') + "'s\nBakery",27);
+    const k = 1 - .07*squish, d = 2*Z(150)*k*360/340;
+    g.save(); g.shadowColor = 'rgba(40,20,5,.4)'; g.shadowBlur = Z(10); g.shadowOffsetY = Z(4);
+    g.drawImage(cookie, X(341)-d/2, Y(436)-d/2, d, d); g.restore();
+    cream(220,588,240,53,'Cookies: ' + Math.floor(st.cookies),29);
+    cream(218,654,240,51,'Multiplier: ' + Math.floor(st.mult),29);
+    cream(221,714,237,52,'Prestiges: ' + st.prestige,29);
+    cream(211,775,246,50,'Auto Clickers: ' + st.auto,29);
+    cream(577,192,231,86,'Shop',58);
+    if (page === 0){
+      SHOP1.forEach(([label,price,ly,by,px,pw,bx,act],i) => {
+        cream(527,ly,163,i > 3 ? 29 : 28,label,15);
+        cream(px,ly,pw,i > 3 ? 29 : 28,price,19);
+        buyBtn('s'+i,bx,by,i > 3 ? 80 : 75,i === 3 ? 27 : 29,'#8c8d91',act);
+      });
+    } else {
+      SHOP2.forEach(([label,price,ly,by,act],i) => {
+        cream(527,ly,150,29,label,17);
+        cream(683,ly,195,29,price,17);
+        buyBtn('p'+i,632,by,82,30,'#c9b4d6',act);
+      });
+    }
+    cream(833,760,60,58,page ? '<' : '>',42);
+    hot.push({id:'page', x:X(833)-10, y:Y(760)-10, w:Z(60)+20, h:Z(58)+20, act:() => { page = 1 - page; beep(520,.08,'square',.06); dirty = true; }});
+    map.needsUpdate = true;
+  }
+  const cookieHit = {id:'cookie', act:clickCookie};
+  function pick(u,v){
+    for (const h of hot) if (u >= h.x && u <= h.x+h.w && v >= h.y && v <= h.y+h.h) return h;
+    const dx = u-X(341), dy = v-Y(436);
+    return dx*dx + dy*dy < Z(150)*Z(150) ? cookieHit : null;
+  }
+
+  // The board: stone frame, dark backing, wooden posts and feet, standing just in front of the back wall.
+  const BW = 2.9, BH = BW*H/W, FT = .17, CX = -1.1, CZ = 29.5, SC = .85, CY = .05/SC + BH/2 + FT;
+  const grp = new THREE.Group(); grp.position.set(CX,CY*SC,CZ); grp.rotation.y = Math.PI; grp.scale.setScalar(SC); scene.add(grp);
+  const stone = new THREE.MeshLambertMaterial({map:speckle('#74777b',['#5d6064','#8a8d90','#4b4e52'])});
+  const wood = new THREE.MeshLambertMaterial({map:speckle('#4b2f20',['#3a2316','#5c3b27','#442a1a'])});
+  const part = (m,w,h,d,x,y,z) => { const p = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), m); p.position.set(x,y,z); grp.add(p); return p; };
+  part(wood, BW+2*FT, BH+2*FT, .06, 0,0,-.05);
+  part(stone, BW+2*FT, FT, .12, 0, BH/2+FT/2, 0); part(stone, BW+2*FT, FT, .12, 0, -BH/2-FT/2, 0);
+  part(stone, FT, BH, .12, -BW/2-FT/2, 0, 0);     part(stone, FT, BH, .12, BW/2+FT/2, 0, 0);
+  const postH = CY + BH/2 + FT + .1;
+  for (const s of [-1,1]){
+    part(wood, .2, postH, .2, s*(BW/2+FT+.12), postH/2 - CY, -.02);
+    part(wood, .22, .12, 1.0, s*(BW/2+FT+.12), -CY+.06, .36);
+  }
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(BW,BH), new THREE.MeshBasicMaterial({map, fog:false}));
+  screen.position.z = .062; grp.add(screen);
+  light(CX,3.4,26.8, 0xfff0d6, .55, 7);
+  xmasSign.position.x = -14.5;   // it used to hang where the board is now
+  grp.updateMatrixWorld(true);
+
+  const tapAt = p => {
+    const l = grp.worldToLocal(p.clone());
+    if (l.z < -.1 || l.z > .22) return null;
+    const u = (l.x + BW/2)/BW*W, v = (BH/2 - l.y)/BH*H;
+    return u < 0 || v < 0 || u > W || v > H ? null : [u,v];
+  };
+  cv.addEventListener('pointerdown', e => {
+    if (!playing || renderer.xr.isPresenting || panel.visible || headPos().distanceTo(grp.position) > 12) return;
+    const locked = document.pointerLockElement === cv;
+    caster.setFromCamera({x:locked ? 0 : e.clientX/innerWidth*2-1, y:locked ? 0 : 1-e.clientY/innerHeight*2}, camera);
+    const hit = caster.intersectObject(screen)[0];
+    if (hit && hit.uv){ const t = pick(hit.uv.x*W, (1-hit.uv.y)*H); if (t) t.act(); }
+  });
+
+  mapAnim.push((now, dt) => {
+    wait -= dt;
+    if (squish > 0){ squish = Math.max(0, squish - dt*7); dirty = true; }
+    if (st.auto > 0){ acc += dt*st.auto; if (acc >= 1){ const n = Math.floor(acc); acc -= n; st.cookies += n*per(); changed(); } }
+    if (playing && renderer.xr.isPresenting){
+      hands.forEach((h,i) => {
+        if (!h.side){ held[i] = null; return; }
+        const q = tapAt(h.mesh.position), t = q ? pick(q[0],q[1]) : null;
+        if (t && (!held[i] || held[i].id !== t.id)) t.act();
+        held[i] = t;
+      });
+    }
+    if (dirty) draw();
+    if (saveDirty && now - lastSave > 1.5){ saveDirty = false; lastSave = now; persist(); }
+  });
+  draw();
+  if (document.fonts && document.fonts.load) document.fonts.load('700 30px "Pixelify Sans"').then(() => { dirty = true; }).catch(() => {});
+}
 
 let needSpawn = 0, last = 0, muteHeld = false, menuHeld = false;
 rig.position.set(0,1.2,16);
