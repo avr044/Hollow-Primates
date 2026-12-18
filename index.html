@@ -305,15 +305,15 @@ function makeHand(){
   scene.add(g); return g;
 }
 const hands = [0,1].map(i => {
-  const grip = renderer.xr.getControllerGrip(i), h = {grip, mesh:makeHand(), anchor:null, normal:V(), side:null, pad:null};
+  const grip = renderer.xr.getControllerGrip(i), h = {grip, mesh:makeHand(), anchor:null, normal:V(), lastWorld:null, wasTouching:false, side:null, pad:null};
   grip.addEventListener('connected', e => { h.side = e.data.handedness; h.pad = e.data.gamepad; h.src = e.data; h.lpos = h.lpos || V(); h.lquat = h.lquat || new THREE.Quaternion(); h.tracked = false; });
-  grip.addEventListener('disconnected', () => { h.side = null; h.pad = null; h.src = null; h.tracked = false; h.anchor = null; });
+  grip.addEventListener('disconnected', () => { h.side = null; h.pad = null; h.src = null; h.tracked = false; h.anchor = null; h.lastWorld = null; h.wasTouching = false; });
   rig.add(grip); return h;
 });
 const wrist = sign('', .24, .13); scene.add(wrist);
 
 // Arm reach: virtual hands are pushed out from your shoulder by this factor (1 = real arm length). Raise it for longer arms.
-const ARM_REACH = 1.6;
+const ARM_REACH = 1.5; // APK HandLocomotion maxArm
 const _sh = V();
 function extendArm(p){
   const hp = headPose().pos;
@@ -826,10 +826,23 @@ function respawn(){
   rig.position.set(0,0,0); rig.rotation.y = 0;
   const h = headPos();
   rig.position.set(-h.x, renderer.xr.isPresenting ? 0 : 1, 14 - h.z);
-  vel.set(0,0,0); kick.set(0,0,0); history.length = 0; hands.forEach(x => x.anchor = x.last = null); grace = 3;
+  vel.set(0,0,0); kick.set(0,0,0); history.length = 0; holding = false; hands.forEach(x => { x.anchor = x.last = x.lastWorld = x.prevLocal = null; x.wasTouching = false; }); grace = 3;
 }
 
 let wallNormal = null, jumpCool = 0;
+// Hand locomotion is "pin and pull": a hand that touches a surface sticks to it, and while it is stuck the body is moved so the
+// hand stays put. Pulling a stuck hand down a wall lifts you; pushing it into the floor lifts you off the floor. While any hand
+// is stuck the body is carried only by that pull (no gravity, no velocity), so nothing is applied twice and nothing bounces.
+// Letting go launches you with the speed of the last ~0.12 s of pulling.
+const VR_PHYSICS = {
+  handRadius:.055, gravity:9.8, fall:30,
+  velocityLimit:.3,    // slower than this (m/s) on release = just drop, no launch
+  historyTime:.12,     // seconds of pulling that decide the launch speed
+  stepSize:.03,        // hand sweep step, smaller than handRadius so fast swings cannot tunnel through thin boxes
+  release:.012,        // how far (m) you must lift a hand off any surface (top, side or underside) before it lets go
+  probe:.02,           // a stuck hand lets go when no surface is within this distance of it (slid off an edge)
+  maxHandStep:.5       // a hand jumping further than this in one frame is a tracking glitch, ignore it
+};
 const kick = V();   // short push away from a wall after a wall jump
 function bodyCollide(){
   const info = {normals:[]};
@@ -846,79 +859,182 @@ function bodyCollide(){
   }
 }
 
-// How much of your arm swing turns into running speed when your hands push off the floor (1 = full speed, lower = slower).
-// Climbing walls and ceilings is not affected.
-const RUN_SCALE = .6;
-const VR_SPEED = {mult:1.2, max:8, up:4.5, fly:5};        // normal
-const VR_SUPER = {mult:1.6, max:11, up:5.5, fly:8};  // super speed on
-function moveVR(dt){
-  // Gorilla Tag movement: your hands are solid balls. Push a hand into the floor, a wall or a crate and it stays put while your
-  // whole body is shoved the other way. Swing your arms to run, climb, swing off walls, and let go to fly with the speed you built.
-  // Works with controllers or with bare hand tracking. Gravity always pulls on you.
-  readHands();
-  const push = V(); let count = 0;
-  for (const h of hands){
-    if (!h.tracked){ h.anchor = null; h.prevL = null; continue; }
-    const want = localToWorld(h.lpos), p = want.clone();
-    // how far your real hand moved this frame (in the world)
-    const dl = h.prevL ? h.lpos.clone().sub(h.prevL).applyAxisAngle(UP, rig.rotation.y) : V();
-    if (dl.length() > .5) dl.set(0,0,0);   // tracking glitch
-    (h.prevL = h.prevL || V()).copy(h.lpos);
-    let n = pushOut(p, .085), grab = n;
-    if (!n){ const q = want.clone(); grab = pushOut(q, .085 + .012); }   // touching, not pushing in: still grips
-    if (grab){
-      if (!h.anchor){ beep(90,.07,'square',.05); h.pad?.hapticActuators?.[0]?.pulse(.4,30); }
-      h.anchor = n ? p : want.clone(); h.normal.copy(grab); count++;
-      const move = p.clone().sub(want);
-      // The hand grips the surface: the hand stays put, so your body moves the opposite way to your arm.
-      // On the floor that only works sideways (pull yourself along); on walls and ceilings it works every way (climbing).
-      const run = grab.y > .6 ? RUN_SCALE : 1;   // floor and ledges: slower running
-      move.x -= dl.x*run; move.z -= dl.z*run;
-      if (grab.y <= .6) move.y -= dl.y;
-      else if (n && Math.abs(move.y) < .01) move.y *= .3;   // tiny floor overlap = tracking jitter, ignore most of it
-      // strongest push on each axis, so two hands on the same surface do not double it
-      for (const k of ['x','y','z']) if (Math.abs(move[k]) > Math.abs(push[k])) push[k] = move[k];
-    } else h.anchor = null;
-  }
-  if (!mods.fly) vel.y -= (mods.lowGravity ? 3 : 9.8)*dt;
-  if (count){
-    rig.position.add(push);
-    // the speed of that shove becomes your speed (smoothed over a few frames)
-    history.push(push.clone().divideScalar(dt));
-    if (history.length > 4) history.shift();
-    const v = V(); history.forEach(x => v.add(x)); v.divideScalar(history.length);
-    const sp = mods.speed ? VR_SUPER : VR_SPEED;
-    vel.copy(v.multiplyScalar(sp.mult)).clampLength(0, sp.max);
-    // push off the floor hard enough and you hop, but a plain step will not rocket you
-    vel.y = Math.min(vel.y, sp.up);
-  } else {
-    history.length = 0;
-  }
-  rig.position.addScaledVector(vel, dt);
-  // fly: hold the right trigger (or pinch with your right hand) and look where you want to go
-  if (mods.fly && !count){
-    const go = hands.find(h => h.side === 'right')?.pinch;
-    vel.set(0,0,0);
-    if (go) vel.set(0,0,-1).applyQuaternion(headPose().quat).applyAxisAngle(UP, rig.rotation.y).multiplyScalar(mods.speed ? VR_SUPER.fly : VR_SPEED.fly);
-    history.length = 0;
-  }
-  grounded = false;
-  bodyCollide();
-  // only skid to a stop when standing; keep your speed while hands are on a wall or you are mid-air
-  if (grounded && !count){ vel.x *= Math.max(0,1-4*dt); vel.z *= Math.max(0,1-4*dt); }
+// How much of a drag along a surface moves you (1 = fully stuck, lower = hand slides more).
+// GRIP is for the tops of objects (the movement you like). SIDE_GRIP is for sides and undersides: much lower, so the hand slides instead of sticking.
+const GRIP = .6;
+const SIDE_GRIP = .15;   // undersides / ceilings: still slippery
+const WALL_GRIP = GRIP;   // walls and sides of objects use the same grip as the floor, so they move you at the same speed
+const WALL_CLIMB = .95;  // grip when pulling up/down a wall (climbing); 1 = fully locked
+const WALL_PUSH = .2;    // share of a push INTO a wall that shoves you back out (lower = no bouncing off)
+const WALL_RELEASE = .006;  // lift a hand this far (m) off a wall and it lets go, so you can hit the wall again quickly
+const WALL_CLING = .12;  // share of gravity that still acts while one hand is on a wall (lower = stickier)
+const WALL_CLING2 = .05;  // same with both hands on a wall
+// mult = launch speed multiplier, max = horizontal launch cap, up = upward launch cap, fly = fly-mod speed (all m/s).
+const VR_SPEED = {mult:1.2, max:8, up:4.5, fly:8};        // normal
+const VR_SUPER = {mult:1.6, max:11, up:5.5, fly:14};  // super speed on
 
-  // turning: right stick on controllers; with bare hands, pinch with your left hand to turn left, or your right hand to turn right
-  let stick = hands.find(h => h.side === 'right')?.pad?.axes?.[2] || 0;
-  const l = hands.find(h => h.side === 'left'), r = hands.find(h => h.side === 'right');
-  if (!stick && l?.src?.hand && l.pinch && !(r?.pinch)) stick = -1;
-  if (!stick && r?.src?.hand && r.pinch && !mods.fly) stick = 1;
-  if (Math.abs(stick) > .7 && turnReady){
-    const a = -Math.sign(stick)*Math.PI/6, h = headPos();
-    rig.position.sub(h).applyAxisAngle(UP,a).add(h); rig.rotation.y += a; turnReady = false;
-    hands.forEach(x => x.anchor = null);
-  } else if (Math.abs(stick) < .3) turnReady = true;
+let holding = false, lastTouchSound = 0;
+const _step = V(), _d = V();
+function releaseHand(h){ h.anchor = null; h.wasTouching = false; }
+
+// Sweeps a hand sphere from a to b in small steps. Returns the first contact (hand resting against the surface) or null.
+function sweepHand(a, b){
+  const r = VR_PHYSICS.handRadius, steps = Math.max(1, Math.ceil(a.distanceTo(b) / VR_PHYSICS.stepSize));
+  for (let k = 1; k <= steps; k++){
+    const p = _step.copy(a).lerp(b, k/steps);
+    const n = pushOut(p, r, null);
+    if (n) return {pos:p.clone(), normal:n.clone()};
+  }
+  return null;
 }
 
+// Speed of the pull just before letting go, from the last historyTime seconds (time-weighted, so uneven frame times do not spike it).
+function launch(S){
+  let t = 0; const v = V();
+  for (const s of history){ v.add(s.d); t += s.dt; }
+  history.length = 0;
+  if (t < .001) return;
+  v.divideScalar(t);
+  if (v.length() < VR_PHYSICS.velocityLimit) return;
+  v.multiplyScalar(S.mult);
+  const hs = Math.hypot(v.x, v.z); if (hs > S.max){ v.x *= S.max/hs; v.z *= S.max/hs; }
+  v.y = Math.min(v.y, S.up);
+  vel.copy(v);
+}
+
+// Free flight (Fly mod): hold a trigger (either controller, or pinch with your right hand when using bare hands) to fly forward
+// where you look, so looking up or down steers you. Let go and you ease to a stop. The joysticks do nothing here. Eased, not snapped.
+function flyStep(frameDt, S, l, r){
+  const fwd = V(0,0,-1).applyQuaternion(headPose().quat).applyAxisAngle(UP, rig.rotation.y);
+  const trig = h => !!h && h.tracked && h.pinch && (!h.src?.hand || h === r);   // bare hands: only the right pinch flies (the left pinch turns)
+  const want = V();
+  if (trig(l) || trig(r)) want.copy(fwd).multiplyScalar(S.fly);
+  vel.lerp(want, 1 - Math.exp(-8*frameDt));
+}
+
+function moveVR(dt){
+  // VR-only hand locomotion. Flat-screen movement remains in moveFlat().
+  readHands();
+  const S = mods.speed ? VR_SUPER : VR_SPEED;
+  const frameDt = Math.min(Math.max(dt, .001), .05);
+  const r = VR_PHYSICS.handRadius;
+  const l = hands.find(h => h.side === 'left'), rt = hands.find(h => h.side === 'right');
+  const start = rig.position.clone();
+  const pull = V();
+  let pinned = 0, topPinned = 0, wallPinned = 0;
+
+  // 1. Hand contacts: stick, keep holding, or let go.
+  for (const h of hands){
+    if (!h.tracked){ releaseHand(h); h.lastWorld = null; h.prevLocal = null; h.W = null; continue; }
+    if (!h.prevLocal) h.prevLocal = V();
+    else if (h.prevLocal.distanceTo(h.lpos) > VR_PHYSICS.maxHandStep){ releaseHand(h); h.lastWorld = null; }   // tracking jump
+    h.prevLocal.copy(h.lpos);
+    const W = localToWorld(h.lpos);
+    h.W = W;
+    if (mods.fly){ releaseHand(h); continue; }   // flying: hands pass through, no pinning
+    if (h.anchor){
+      const away = _d.copy(W).sub(h.anchor);
+      const onWall = h.normal.y <= .6 && h.normal.y > -.6;
+      if (away.dot(h.normal) > (onWall ? WALL_RELEASE : VR_PHYSICS.release) || away.length() > .6) releaseHand(h);
+    }
+    if (!h.anchor){
+      const hit = sweepHand(h.lastWorld || W, W);
+      if (hit){
+        h.anchor = hit.pos; h.normal.copy(hit.normal); h.wasTouching = true;
+        const t = performance.now();
+        if (t - lastTouchSound > 120){ lastTouchSound = t; beep(90,.07,'square',.05); }
+        try { h.pad?.hapticActuators?.[0]?.pulse(.4,30); } catch(e) {}
+      }
+    }
+    if (h.anchor){
+      const d = h.anchor.clone().sub(W);
+      // Pressing into the surface always carries you fully; dragging along it only carries you by the grip factor, so the hand slides instead of sticking.
+      const ny = h.normal.y, isTop = ny > .6, isWall = !isTop && ny > -.6;
+      const dn = d.dot(h.normal), grip = isTop ? GRIP : isWall ? WALL_GRIP : SIDE_GRIP;
+      // On a wall, pressing the hand into it must not shove you back off it (that bounced you away when climbing): only a small share of that push is kept.
+      const dnEff = isWall && dn > 0 ? dn * WALL_PUSH : dn;
+      if (isWall){
+        // Walls: pulling up/down (climbing) grips hard, sideways dragging matches the floor speed.
+        const t = d.clone().addScaledVector(h.normal, -dn);
+        const u = V(0,1,0).addScaledVector(h.normal, -h.normal.y).normalize();   // "up" along the wall
+        const tv = t.dot(u);
+        t.addScaledVector(u, -tv).multiplyScalar(WALL_GRIP).addScaledVector(u, tv * WALL_CLIMB);
+        d.copy(t).addScaledVector(h.normal, dnEff);
+      } else d.addScaledVector(h.normal, -dn).multiplyScalar(grip).addScaledVector(h.normal, dnEff);
+      pull.add(d); pinned++;
+      if (isTop) topPinned++; else if (isWall) wallPinned++;
+    }
+  }
+
+  // 2. Move the body.
+  if (pinned){
+    pull.multiplyScalar(1/pinned);
+    rig.position.add(pull);
+    if (topPinned) vel.set(0,0,0);   // a hand on top of an object holds you, as before
+    else {                            // hands only on sides or undersides: no hanging, gravity keeps acting so you slide or fall
+      let g = (mods.lowGravity ? 3 : VR_PHYSICS.gravity) * frameDt;
+      if (wallPinned){                // a hand on a wall clings: gravity is softened and sideways drift is killed, so you slide slowly instead of dropping
+        g *= wallPinned > 1 ? WALL_CLING2 : WALL_CLING;
+        const damp = Math.max(0, 1 - 4 * frameDt);   // a moderate brake so a wall feels like rough rock, not ice
+        vel.x *= damp; vel.z *= damp;
+        if (vel.y < 0) vel.y *= damp;
+      }
+      vel.y = Math.max(-VR_PHYSICS.fall, vel.y - g);
+      rig.position.addScaledVector(vel, frameDt);
+    }
+  } else {
+    if (holding) launch(S);
+    if (mods.fly) flyStep(frameDt, S, l, rt);
+    else vel.y = Math.max(-VR_PHYSICS.fall, vel.y - (mods.lowGravity ? 3 : VR_PHYSICS.gravity) * frameDt);
+    rig.position.addScaledVector(vel, frameDt);
+  }
+
+  grounded = false;
+  wallNormal = null;
+  bodyCollide();
+
+  const moved = rig.position.clone().sub(start);   // what the body really did, after the head and body hit geometry
+
+  // 3. Re-pin each stuck hand to where it ended up, kept on its surface. A hand that slid off an edge lets go.
+  for (const h of hands){
+    if (!h.anchor) continue;
+    const q = h.W.clone().add(moved);
+    q.addScaledVector(h.normal, -q.clone().sub(h.anchor).dot(h.normal));
+    pushOut(q, r, null);
+    const probe = q.clone(), n = pushOut(probe, r + VR_PHYSICS.probe, null);
+    if (!n){ releaseHand(h); continue; }
+    h.anchor = q; h.normal.copy(n);
+  }
+
+  if (pinned){
+    history.push({d:(topPinned ? moved : pull).clone(), dt:frameDt});   // sides/undersides: only the hand's own pull counts for the launch, not gravity
+    let t = 0; for (const s of history) t += s.dt;
+    while (history.length > 1 && t - history[0].dt >= VR_PHYSICS.historyTime){ t -= history.shift().dt; }
+  } else {
+    history.length = 0;
+    if (grounded && !mods.fly){
+      const friction = Math.max(0, 1 - 4 * frameDt);
+      vel.x *= friction; vel.z *= friction;
+    }
+  }
+  holding = pinned > 0;
+
+  // VR-only snap turning (controller stick or hand pinch).
+  let stick = rt?.pad?.axes?.[2] || 0;
+  if (!stick && l?.src?.hand && l.pinch && !rt?.pinch) stick = -1;
+  if (!stick && rt?.src?.hand && rt.pinch && !mods.fly) stick = 1;
+  if (Math.abs(stick) > .7 && turnReady){
+    const a = -Math.sign(stick)*Math.PI/6, h = headPos();
+    rig.position.sub(h).applyAxisAngle(UP,a).add(h);
+    rig.rotation.y += a;
+    turnReady = false;
+    hands.forEach(x => { releaseHand(x); x.lastWorld = null; });
+    history.length = 0; holding = false;
+    vel.set(0,0,0);
+  } else if (Math.abs(stick) < .3) turnReady = true;
+
+  for (const h of hands) if (h.tracked) h.lastWorld = localToWorld(h.lpos);
+}
 const touch = {move:null, look:null, x:0, y:0};
 function moveFlat(dt){
   if (!Number.isFinite(yaw)) yaw = 0;
