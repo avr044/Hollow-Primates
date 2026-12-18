@@ -715,16 +715,27 @@ function makeAvatar(){
 function updateAvatar(id, d){
   let a = net.others.get(id);
   if (!a){ if (net.others.size >= 7) return; a = makeAvatar(); net.others.set(id, a); }
-  a.pos.fromArray(arr(d.p,3)); a.yaw = num(d.y); a.hand[0].fromArray(arr(d.l,3)); a.hand[1].fromArray(arr(d.r,3));
+  a.pos.fromArray(arr(d.p,3)); a.yaw = num(d.y); a.pitch = Math.max(-1.4, Math.min(1.4, num(d.x))); a.hand[0].fromArray(arr(d.l,3)); a.hand[1].fromArray(arr(d.r,3));
   a.wear = {skin:String(d.s), tag:validTag(d.g), hat:validHat(d.h), name:cleanName(d.n), code:cleanCode(d.k), stick:d.st === 1 || d.st === 2 ? d.st : 0};
     maybeCall(id, d.v);
 }
 function removeAvatar(id){ hangUp(id); const a = net.others.get(id); if (a){ scene.remove(a.g); if (a.refl) scene.remove(a.refl.g); net.others.delete(id); } }
+// Body is attached to the head at the neck. Look up and the body leans back with you, look down and it tips forward.
+const _bt = V();
+function followBody(a, headP, yaw, pitch, now){
+  if (!a.bPos) a.bPos = V();
+  const tilt = Math.max(-1, Math.min(1, pitch))*.7;
+  _bt.set(0, -.23*Math.cos(tilt), -.23*Math.sin(tilt)).applyAxisAngle(UP, yaw);   // body centre, swung around the neck
+  a.bPos.copy(headP); a.bPos.y -= .17; a.bPos.add(_bt);
+  a.bYaw = yaw; a.bTx = tilt; a.bTz = 0;
+}
+function applyBody(av, pos, yaw, tx, tz){ av.body.position.copy(pos); av.body.rotation.set(tx, yaw, tz, 'YXZ'); }
 function smoothAvatars(dt){
   const k = Math.min(1, dt*14);
   for (const a of net.others.values()){
-    a.head.position.lerp(a.pos, k); a.head.rotation.y = a.yaw;
-    a.body.position.copy(a.head.position); a.body.position.y -= .4; a.body.rotation.y = a.yaw;
+    a.head.position.lerp(a.pos, k); a.hp = (a.hp || 0) + ((a.pitch || 0) - (a.hp || 0))*k; a.head.rotation.set(a.hp, a.yaw, 0, 'YXZ');
+    followBody(a, a.head.position, a.yaw, a.hp || 0, last);
+    applyBody(a, a.bPos, a.bYaw, a.bTx, a.bTz);
     a.hs.forEach((h,i) => h.position.lerp(a.hand[i], k));
   }
 }
@@ -795,7 +806,7 @@ function sendState(now, head, quat){
   net.sent = now;
   const f = V(0,0,-1).applyQuaternion(quat).applyAxisAngle(UP, rig.rotation.y);
   const r = a => a.toArray().map(n => Math.round(n*100)/100);
-  if (playing) broadcast({t:'me', id:net.host ? net.peer.id : undefined, p:r(head), y:Math.atan2(-f.x,-f.z), l:r(hands[0].mesh.position), r:r(hands[1].mesh.position), s:save.skin, v:voice.stream ? 1 : 0, g:validTag(save.tag), h:save.hat, n:save.name, k:save.code, st:stickSlotOf()});
+  if (playing) broadcast({t:'me', id:net.host ? net.peer.id : undefined, p:r(head), y:Math.atan2(-f.x,-f.z), x:Math.round(Math.asin(Math.max(-1,Math.min(1,f.y)))*100)/100, l:r(hands[0].mesh.position), r:r(hands[1].mesh.position), s:save.skin, v:voice.stream ? 1 : 0, g:validTag(save.tag), h:save.hat, n:save.name, k:save.code, st:stickSlotOf()});
   if (net.host) broadcast({t:'mon', m:monsters.map(m => [m.g.position.x, m.g.position.z, m.g.rotation.y, m.chasing?1:0])});
 }
 
@@ -1028,9 +1039,12 @@ function moveVR(dt){
     rig.position.sub(h).applyAxisAngle(UP,a).add(h);
     rig.rotation.y += a;
     turnReady = false;
-    hands.forEach(x => { releaseHand(x); x.lastWorld = null; });
-    history.length = 0; holding = false;
-    vel.set(0,0,0);
+    // Only let go if you're actually gripping something (rotating the rig would yank the anchored hand).
+    // Otherwise keep your momentum so you can turn mid-run or mid-leap.
+    if (pinned){
+      hands.forEach(x => { releaseHand(x); x.lastWorld = null; });
+      history.length = 0; holding = false;
+    }
   } else if (Math.abs(stick) < .3) turnReady = true;
 
   for (const h of hands) if (h.tracked) h.lastWorld = localToWorld(h.lpos);
@@ -1363,8 +1377,10 @@ function updateOthersInMirror(viewer, now){
     const depth = d <= 1.6 ? d : 1.6 + .7*(1 - Math.exp(-(d-1.6)/4));   // keep it inside the booth
     _rp.set(MIRROR_X - depth, p.y, Math.max(11.8, Math.min(14.2, p.z)));
     const yawFlipped = -a.yaw;   // mirroring across an x-plane negates the facing angle
-    r.head.position.copy(_rp); r.head.rotation.y = yawFlipped;
-    r.body.position.copy(_rp); r.body.position.y -= .4; r.body.rotation.y = yawFlipped;
+    r.head.position.copy(_rp); r.head.rotation.set(a.hp || 0, yawFlipped, 0, 'YXZ');
+    if (a.bPos) r.body.position.set(_rp.x - (a.bPos.x - p.x), a.bPos.y + (_rp.y - p.y), _rp.z + (a.bPos.z - p.z));
+    else { r.body.position.copy(_rp); r.body.position.y -= .4; }
+    r.body.rotation.set(a.bTx || 0, a.bPos ? -a.bYaw : yawFlipped, -(a.bTz || 0), 'YXZ');
     a.hs.forEach((h,k) => r.hs[k].position.set(_rp.x - (h.position.x - p.x), _rp.y + (h.position.y - p.y), _rp.z + (h.position.z - p.z)));
     dress(r, a.wear || {}, now, viewer);
     r.g.traverse(o => { const m = o.material; if (m && m.clippingPlanes !== mirrorClip){ m.clippingPlanes = mirrorClip; m.needsUpdate = true; } });
@@ -1376,8 +1392,9 @@ function updateMirror(head, fwd, now){
   if (!me.g.visible) return;
   const flip = (to, from) => to.set(2*MIRROR_X - from.x, from.y, from.z);
   const yawFlipped = Math.atan2(fwd.x, -fwd.z);
-  flip(me.head.position, head); me.head.rotation.y = yawFlipped;
-  me.body.position.copy(me.head.position); me.body.position.y -= .4; me.body.rotation.y = yawFlipped;
+  flip(me.head.position, head); me.head.rotation.set(Math.asin(Math.max(-1, Math.min(1, fwd.y))), yawFlipped, 0, 'YXZ');
+  followBody(me, me.head.position, yawFlipped, Math.asin(Math.max(-1, Math.min(1, fwd.y))), now);
+  applyBody(me, me.bPos, me.bYaw, me.bTx, me.bTz);
   hands.forEach((h,i) => flip(me.hs[i].position, h.mesh.position));
   dress(me, {skin:save.skin, tag:save.tag, hat:save.hat, name:save.name, code:save.code, stick:stickSlotOf()}, now, head);
   me.g.traverse(o => { const m = o.material; if (m && m.clippingPlanes !== mirrorClip){ m.clippingPlanes = mirrorClip; m.needsUpdate = true; } });
