@@ -1678,8 +1678,39 @@ function makeMustache(){
   }
   return g;
 }
+// Christmas name plate: red ribbon with a candy-cane border, cream lettering with a green outline, gold stars and holly at the ends.
+// With CHRISTMAS off it falls back to the normal green HUD plate.
 function textPlate(text, w, h){
-  const m = sign('', w, h); m.set(text); return m;
+  if (!CHRISTMAS){ const m = sign('', w, h); m.set(text); return m; }
+  const W = 1024, H = Math.round(W*h/w), c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d'), e = H*.14, r = H*.3;
+  const rr = (x,y,ww,hh,rad) => { g.beginPath(); g.moveTo(x+rad,y); g.arcTo(x+ww,y,x+ww,y+hh,rad); g.arcTo(x+ww,y+hh,x,y+hh,rad); g.arcTo(x,y+hh,x,y,rad); g.arcTo(x,y,x+ww,y,rad); g.closePath(); };
+  // candy-cane border: white base, red diagonal stripes, clipped to the rounded shape
+  g.save(); rr(0,0,W,H,r); g.clip();
+  g.fillStyle = '#fbfbf5'; g.fillRect(0,0,W,H);
+  g.fillStyle = '#c4161c';
+  for (let k=-H; k<W+H; k+=H*.42){ g.beginPath(); g.moveTo(k,H); g.lineTo(k+H*.21,H); g.lineTo(k+H*.21+H,0); g.lineTo(k+H,0); g.closePath(); g.fill(); }
+  g.restore();
+  // red ribbon face with a soft highlight
+  rr(e,e,W-e*2,H-e*2,r-e*.6); g.fillStyle = '#a5121a'; g.fill();
+  g.save(); rr(e,e,W-e*2,H-e*2,r-e*.6); g.clip(); g.fillStyle = 'rgba(255,255,255,.14)'; g.fillRect(e,e,W-e*2,(H-e*2)*.4); g.restore();
+  // gold stars at both ends
+  const star = (cx,cy,R) => { g.fillStyle = '#ffd24d'; g.strokeStyle = '#8a5a00'; g.lineWidth = H*.018; g.beginPath();
+    for (let i=0;i<10;i++){ const a = -Math.PI/2 + i*Math.PI/5, rad = i%2 ? R*.45 : R; g.lineTo(cx+Math.cos(a)*rad, cy+Math.sin(a)*rad); } g.closePath(); g.fill(); g.stroke(); };
+  star(H*.62, H/2, H*.22); star(W-H*.62, H/2, H*.22);
+  // name
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  const size = H*.52, maxW = W - H*2.1;
+  g.font = '800 ' + size + 'px Georgia, "Times New Roman", serif';
+  const NAME_OUTLINE = '#0b2a6b';   // name outline color: change this one value to recolor it
+  g.lineWidth = size*.2; g.strokeStyle = NAME_OUTLINE; g.strokeText(text, W/2, H/2 + size*.04, maxW);
+  g.fillStyle = '#fff3d6'; g.fillText(text, W/2, H/2 + size*.04, maxW);
+  // holly sprig on the lower-left corner
+  g.fillStyle = '#1d8a3a'; g.strokeStyle = '#0d3a1a'; g.lineWidth = H*.018;
+  for (const a of [-2.5,-.6]){ g.save(); g.translate(H*.3,H*.86); g.rotate(a); g.beginPath(); g.ellipse(H*.13,0,H*.13,H*.055,0,0,6.283); g.fill(); g.stroke(); g.restore(); }
+  g.fillStyle = '#ff2a2a'; for (const [dx,dy] of [[-.03,-.02],[.04,-.01],[.005,.05]]){ g.beginPath(); g.arc(H*(.3+dx),H*(.86+dy),H*.045,0,6.283); g.fill(); }
+  const tex = new THREE.CanvasTexture(c); tex.anisotropy = maxAniso;
+  return new THREE.Mesh(new THREE.PlaneGeometry(w,h), new THREE.MeshBasicMaterial({map:tex, transparent:true, fog:false}));
 }
 function codeColor(code){
   if (!code) return 0x5a3a24;
@@ -1745,20 +1776,91 @@ function useRack(points){
 
 // ---------- computer ----------
 // Type with your hands in VR, or click / tap the keys on screen.
-const PC_X = -4, PC_Z = 17.5+EXT;
+// A desk with a slanted keyboard (white keys) and a green screen standing behind it. It sits against the west wall of the staff cabin, between the two
+// posts, and faces the lobby (-x). Everything is built in a group whose local +z is the way the desk faces and local +x is the reader's right, so the
+// layout below is written flat and the group does the placing (table top at y TT, table depth z -0.5..0.5, width x -0.85..0.85).
+const TT = .5;   // table top height above the floor (m)
+const PC_POS = V(9.05,0,13.85);   // desk centre on the floor; its back edge is at x 9.55, just in front of the cabin wall (x 9.7)
+const pcRig = new THREE.Group(); pcRig.position.copy(PC_POS); pcRig.rotation.y = -Math.PI/2; scene.add(pcRig);
 const pc = {mode:'NAME', text:save.name, wait:0};
-const screenText = sign('', 1.15, .42); screenText.position.set(PC_X,1.38,PC_Z); screenText.rotation.y = Math.PI; scene.add(screenText);
-const casing = new THREE.Mesh(new THREE.BoxGeometry(1.3,1.25,.06), new THREE.MeshLambertMaterial({color:0x3a444d})); casing.position.set(PC_X,1.02,PC_Z+.08); scene.add(casing);
+const pcDark = new THREE.MeshLambertMaterial({color:0x1d2228});
+const pcPart = (geo, mat, x,y,z, parent=pcRig) => { const m = new THREE.Mesh(geo, mat); m.position.set(x,y,z); parent.add(m); return m; };
+// desk: wooden top on four legs; the top is a solid (world-space box, the group is turned 90 degrees) so hands can rest on it and bodies cannot walk through it
+pcPart(new THREE.BoxGeometry(1.7,.08,1), new THREE.MeshLambertMaterial({map:tex.crate}), 0,TT-.04,0);
+for (const sx of [-1,1]) for (const sz of [-1,1]) pcPart(new THREE.BoxGeometry(.08,TT-.08,.08), pcDark, sx*.78,(TT-.08)/2,sz*.44);
+solids.push({min:V(PC_POS.x-.5,TT-.08,PC_POS.z-.85), max:V(PC_POS.x+.5,TT,PC_POS.z+.85)});
+// keyboard: a panel tilted KB_A degrees from flat, lower edge KB_LOW above the floor (high enough that a hand resting on the desk does not press the bottom row)
+const KB_A = 12*Math.PI/180, KB_H = .66, KB_W = 1.3, KB_LOW = TT+.12, KB_ZLOW = .36;
+const kb = new THREE.Group(); pcRig.add(kb);
+kb.rotation.x = -(Math.PI/2 - KB_A);   // panel +y runs up and away from the player, panel +z faces up and toward the player
+kb.position.set(0, KB_LOW + KB_H/2*Math.sin(KB_A), KB_ZLOW - KB_H/2*Math.cos(KB_A));
+pcPart(new THREE.BoxGeometry(KB_W,KB_H,.02), pcDark, 0,0,.01, kb);
+{
+  // wedge under the panel so it looks like a slanted keyboard sitting on the desk: side profile (z, y) extruded across the width
+  const zTop = KB_ZLOW - KB_H*Math.cos(KB_A), yTop = KB_LOW + KB_H*Math.sin(KB_A);
+  const sh = new THREE.Shape();
+  [[KB_ZLOW,TT],[KB_ZLOW,KB_LOW],[zTop,yTop],[zTop,TT]].forEach(([z,y],i) => i ? sh.lineTo(-z,y) : sh.moveTo(-z,y));
+  const wedge = new THREE.ExtrudeGeometry(sh, {depth:KB_W, bevelEnabled:false}); wedge.translate(0,0,-KB_W/2); wedge.rotateY(Math.PI/2);
+  pcPart(wedge, new THREE.MeshLambertMaterial({color:0x14181d, side:THREE.DoubleSide}), 0,0,0);
+}
+// screen: a neck from the desk, a dark bezel tilted back a little, and a green display
+const SCR_Y = TT+.36, SCR_Z = -.38;
+pcPart(new THREE.BoxGeometry(.1,SCR_Y-TT,.1), pcDark, 0,(TT+SCR_Y)/2,SCR_Z-.02);
+const scr = new THREE.Group(); scr.position.set(0,SCR_Y,SCR_Z); scr.rotation.x = -.1; pcRig.add(scr);
+pcPart(new THREE.BoxGeometry(1.3,.62,.05), pcDark, 0,.31,0, scr);
+function makeScreen(w, h){
+  const c = document.createElement('canvas'); c.width = 1024; c.height = Math.round(1024*h/w);
+  const t = new THREE.CanvasTexture(c); t.anisotropy = maxAniso;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w,h), new THREE.MeshBasicMaterial({map:t, fog:false}));
+  m.set = txt => {
+    if (m.last === txt) return; m.last = txt;
+    const g = c.getContext('2d'), W = c.width, H = c.height;
+    const gr = g.createLinearGradient(0,0,0,H); gr.addColorStop(0,'#37a557'); gr.addColorStop(1,'#237a3c');
+    g.fillStyle = gr; g.fillRect(0,0,W,H);
+    g.strokeStyle = '#175a2a'; g.lineWidth = H*.03; g.strokeRect(H*.015,H*.015,W-H*.03,H-H*.03);
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    const L = String(txt).split('\n'), s = Math.min(W/9, H/(L.length+.9));
+    g.font = '700 ' + s + 'px "Pixelify Sans","Courier New",monospace';
+    L.forEach((l,i) => { const y = H/2 + (i-(L.length-1)/2)*s*1.15; g.fillStyle = 'rgba(10,50,20,.55)'; g.fillText(l, W/2+s*.05, y+s*.06, W*.9); g.fillStyle = '#ffffff'; g.fillText(l, W/2, y, W*.9); });
+    t.needsUpdate = true;
+  };
+  m.set(''); return m;
+}
+const screenText = makeScreen(1.2,.52); screenText.position.set(0,.31,.028); scr.add(screenText);
+if (document.fonts && document.fonts.load) document.fonts.load('700 30px "Pixelify Sans"').then(() => { screenText.last = null; drawComputer(); }).catch(() => {});
+const pcSign = sign('COMPUTER', 1.3, .3, 'wood'); pcSign.position.set(0,TT+1.35,-.46); pcRig.add(pcSign);
+// Little round stool in front of the desk: round wooden seat on four legs. The seat is a solid so a hand can rest on it.
+{
+  const sx = PC_POS.x - .5 - .5, sz = PC_POS.z, wood = new THREE.MeshLambertMaterial({map:tex.crate});
+  const part = (geo, mat, x,y,z) => { const m = new THREE.Mesh(geo, mat); m.position.set(sx+x,y,sz+z); scene.add(m); return m; };
+  part(new THREE.CylinderGeometry(.22,.22,.06,28), wood, 0,.29,0);                  // seat, top at y .32
+  for (let i=0;i<4;i++){ const a = i*Math.PI/2 + Math.PI/4; part(new THREE.CylinderGeometry(.025,.02,.26,10), wood, Math.cos(a)*.14,.13,Math.sin(a)*.14); }
+  part(new THREE.TorusGeometry(.14,.012,6,24), wood, 0,.1,0).rotation.x = Math.PI/2;   // ring brace between the legs
+  solids.push({min:V(sx-.22,.26,sz-.22), max:V(sx+.22,.32,sz+.22)});
+}
 function drawComputer(){
   screenText.set(pc.mode === 'NAME' ? 'COMPUTER - NAME\n' + (pc.text || '_') + '\nOK = save' : 'COLOR CODE R G B\n' + (pc.text || '_') + '\n0-9 x3, then OK');
 }
 const keysOnPC = [];
+// A white keycap with a dark letter, like the keyboard in the reference picture.
+function makeKey(label, w, h){
+  const c = document.createElement('canvas'); c.width = Math.round(w*1100); c.height = Math.round(h*1100);
+  const g = c.getContext('2d'), W = c.width, H = c.height, r = H*.18;
+  g.beginPath(); g.moveTo(r,0); g.arcTo(W,0,W,H,r); g.arcTo(W,H,0,H,r); g.arcTo(0,H,0,0,r); g.arcTo(0,0,W,0,r); g.closePath();
+  g.fillStyle = '#f2f2f5'; g.fill(); g.lineWidth = H*.08; g.strokeStyle = '#9aa0a8'; g.stroke();
+  g.fillStyle = '#1b1d22'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = '800 ' + Math.round(H*.55) + 'px "Pixelify Sans","Courier New",monospace';
+  g.fillText(label, W/2, H/2 + H*.04, W*.86);
+  const t = new THREE.CanvasTexture(c); t.anisotropy = maxAniso;
+  return new THREE.Mesh(new THREE.PlaneGeometry(w,h), new THREE.MeshBasicMaterial({map:t, transparent:true}));
+}
 function addKey(label, column, row, width=1){
-  const m = sign(label, width*.11-.012, .095);
-  const x = PC_X - (column + (width-1)/2 - 4.5)*.11, y = 1.08 - row*.115;   // columns run left to right for the reader
-  m.position.set(x,y,PC_Z); m.rotation.y = Math.PI; scene.add(m);
+  const m = makeKey(label, width*.11-.012, .095);
+  const x = (column + (width-1)/2 - 4.5)*.11, y = (2 - row)*.115;   // columns run left to right for the reader; 5 rows centred on the panel
+  m.position.set(x,y,.025); kb.add(m);
   keysOnPC.push({label, m, half:width*.055, touching:false});
 }
+function tapKey(k){ pressKey(k.label); k.m.material.color.setHex(0x7dffb0); setTimeout(() => k.m.material.color.setHex(0xffffff), 150); }   // the key flashes green when pressed
 ['1234567890','ABCDEFGHIJ','KLMNOPQRST','UVWXYZ'].forEach((line,row) => [...line].forEach((ch,col) => addKey(ch,col,row)));
 addKey('DEL',6,3,2); addKey('OK',8,3,2); addKey('NAME',0,4,3); addKey('COLOR',3,4,4); addKey('SPC',7,4,3);
 function pressKey(label){
@@ -1774,21 +1876,23 @@ function pressKey(label){
   else if (/^[0-9]$/.test(label) && pc.text.length < 3) pc.text += label;
   beep(1000,.05,'square',.06); drawComputer();
 }
+const _pcTip = V();
 function useComputer(tips, dt){
   pc.wait -= dt;
+  pcRig.updateMatrixWorld(true);
   for (const k of keysOnPC){
-    const p = k.m.position;
-    const touching = tips.some(q => Math.abs(q.x-p.x) < k.half && Math.abs(q.y-p.y) < .055 && Math.abs(q.z-p.z) < .07);
-    if (touching && !k.touching && pc.wait <= 0){ pc.wait = .18; pressKey(k.label); }
+    // hand tip in this key's own frame (the keyboard is tilted): inside the keycap outline and within a few cm of its face
+    const touching = tips.some(q => { const l = k.m.worldToLocal(_pcTip.copy(q)); return Math.abs(l.x) < k.half && Math.abs(l.y) < .055 && Math.abs(l.z) < .05; });
+    if (touching && !k.touching && pc.wait <= 0){ pc.wait = .18; tapKey(k); }
     k.touching = touching;
   }
 }
 cv.addEventListener('pointerdown', e => {
-  if (!playing || panel.visible || renderer.xr.isPresenting || headPos().distanceTo(screenText.position) > 3) return;
+  if (!playing || panel.visible || renderer.xr.isPresenting || headPos().distanceTo(PC_POS) > 4) return;
   const locked = document.pointerLockElement === cv;
   caster.setFromCamera({x:locked ? 0 : e.clientX/innerWidth*2-1, y:locked ? 0 : 1-e.clientY/innerHeight*2}, camera);
   const hit = caster.intersectObjects(keysOnPC.map(k => k.m))[0];
-  if (hit) pressKey(keysOnPC.find(k => k.m === hit.object).label);
+  if (hit) tapKey(keysOnPC.find(k => k.m === hit.object));
 });
 drawComputer(); applySkin();
 
@@ -2054,7 +2158,7 @@ mapAnim.push(now => {
     for (let i=0;i<2500;i++){ g.fillStyle = rnd() < .5 ? 'rgba(0,0,0,.09)' : 'rgba(255,255,255,.05)'; g.fillRect(rnd()*w, rnd()*h, 2, 2); }   // worn pile
   }, rx, ry);
   surface(new THREE.PlaneGeometry(1.8,2.4), rugTex('#5a1620','#c9a24a',1,1), 0,.018,GZ+1.6, -Math.PI/2);
-  const ZONES = [['SELL CRYSTALS',-8,2.4,'#27483a','#b9c9a0'], ['COMPUTER',-4,2.2,'#22304a','#9fb4d0'], ['SKINS',3.6,5.8,'#5a1b26','#d0a85a'], ['HATS',12.6,8.8,'#4a3320','#c9a86a']];
+  const ZONES = [['SELL CRYSTALS',-8,2.4,'#27483a','#b9c9a0'], ['SKINS',3.6,5.8,'#5a1b26','#d0a85a'], ['HATS',12.6,8.8,'#4a3320','#c9a86a']];
   ZONES.forEach(([name,x,w,base,accent]) => surface(new THREE.PlaneGeometry(w-.1,2.2), rugTex(base,accent,Math.max(1,Math.round(w/2.4)),1), x,.02,17.3+EXT, -Math.PI/2));
 
   // Back wall of each stop: wood paneling, two shelves, a few props, a painted sign.
